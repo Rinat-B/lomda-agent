@@ -75,3 +75,26 @@ def test_a_whole_lesson_finding_says_so_instead_of_a_dash():
 def test_coverage_summary_with_matches():
     data, lesson = load("privacy", "coverage"), load("privacy", "lesson")
     assert coverage_summary(data["points"], lesson, data["matches"])["percent"] == 100
+
+
+def test_list_intros_must_be_whole_sentences_ending_with_a_colon():
+    from agent.checkers import check_list_intros
+
+    found = {(f.screen, f.evidence) for f in check_list_intros(load("privacy", "lesson"))}
+    evidence = " | ".join(e for _, e in found)
+    for fragment in ("כל עובד", "הציעו לו", "לשם כך", "אין"):
+        assert fragment in evidence
+    lesson = {"screens": [{"blocks": [
+        {"type": "paragraph", "text": "לפני כל יציאה בודקים שלושה דברים:"}, {"type": "list", "items": ["a", "b"]},
+        {"type": "paragraph", "text": "כל עובד:"}, {"type": "list", "items": ["a", "b"]},
+        {"type": "paragraph", "text": "פסקה שלא לפני רשימה"}]}]}
+    assert [f.evidence for f in check_list_intros(lesson)] == ["כל עובד:"]
+
+
+def test_the_writer_is_told_about_list_intros_tables_and_inviting_illustrations():
+    from agent.illustrations import BUILD_PROMPT
+    from agent.writer import WRITE_PROMPT
+
+    assert "ends with a colon" in WRITE_PROMPT and "keeps every column" in WRITE_PROMPT
+    assert "every row" in WRITE_PROMPT
+    assert "inviting and colourful" in BUILD_PROMPT and "4.5:1" in BUILD_PROMPT

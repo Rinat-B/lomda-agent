@@ -53,6 +53,7 @@ CATEGORIES = (
     "illustration_cause",
     "illustration_feedback",
     "illustration_situation",
+    "list_intro",
     "other",
 )
 
@@ -371,12 +372,33 @@ def check_question_overlap(lesson: dict) -> list[Finding]:
     return out
 
 
+LIST_INTRO_MIN_WORDS = 4
+
+
+def check_list_intros(lesson: dict) -> list[Finding]:
+    """A paragraph right before a list must be a whole sentence that ends with a colon (at least
+    LIST_INTRO_MIN_WORDS words): "Every employee" or "For this" leaves the list to finish the sentence."""
+    out = []
+    for s_no, screen in enumerate(lesson["screens"], 1):
+        blocks = screen["blocks"]
+        for b_no, (block, after) in enumerate(zip(blocks, blocks[1:]), 1):
+            if block["type"] != "paragraph" or after["type"] != "list":
+                continue
+            text = " ".join(str(block.get("text") or "").split())
+            if not text.endswith(":") or len(re.findall(r"\S+", text)) < LIST_INTRO_MIN_WORDS:
+                out.append(Finding(check="list_intro", category="list_intro", screen=s_no,
+                                   where=_where(b_no, "paragraph"), evidence=text[:200],
+                                   problem=msg("checks.list_intro", words=LIST_INTRO_MIN_WORDS)))
+    return out
+
+
 CODE_CHECKS: dict[str, Callable[[dict], list[Finding]]] = {
     "answer_length": check_answer_length,
     "diagrams": check_diagrams,
     "address": check_address,
     "repetition": check_repetition,
     "question_overlap": check_question_overlap,
+    "list_intro": check_list_intros,
 }
 
 
