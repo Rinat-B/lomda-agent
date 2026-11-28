@@ -56,3 +56,9 @@
   - "לחיצה מזעיקה גורם מקצועי", הסקה מ"מחובר למוקד האבטחה".
 - **תיעוד:** evals/results/README.md (פרק "בדיקה סופית על חומר שלא נראה"), README (מסלול Desktop לא מומש, ה-CLI הוא מסלול החובה), SPEC (Desktop, עצמאות בודקים, ותקציר התיקונים) ו-docs/agent_audit.md (מה התגלה בהדגמה ונסגר).
 - **pytest:** בריצה מלאה אחת בדיקת Edge נתקעה מעל 10 דקות (Edge לא עלה תחת עומס). עצרתי רק את תהליכי ה-pytest שלי. בחלוקה: 558 בלי קבצי Edge, ו-43 בקבצי Edge, הכל עובר (601).
+
+## סיום
+- **exe:** `dist\agent.exe` היה נעול (שלושה תהליכים של agent.exe מ-22:41, שלך, ולא נגעתי בהם), ולכן הבנייה המקומית הלכה ל-`dist-new\agent.exe` (102.6MB). `--check-browser` עבר מתוכו.
+- **תג v1.0.0-rc1:** ה-workflow (46197743473) הצליח. ב-Release יש agent.exe (103.9MB) ו-agent.zip (103.1MB), וה-ZIP כולל `.env.example`, `agent.exe` ו-`QUICKSTART.txt`. ה-Release לא מסומן כ-pre-release, ולכן הוא עכשיו ה-"latest" שה-manifest מצביע עליו. לא שיניתי את זה בלי לשאול.
+- **ענף desktop:** ב-origin יש ענף `desktop` עם 6 commits שלא ב-main (sidecar, React, Tauri, workflow של מתקין), שלא נוצרו כאן. ב-main כתבתי, כמו שהתבקש, שמסלול ה-Desktop לא מומש.
+- **תקציב:** $0 מתוך $0.2 (רק קריאות free).
