@@ -22,6 +22,7 @@ from typing import Callable
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, field_validator
 
+from agent.errors import ModelsBusyError
 from agent.guards import SOURCE_DATA_RULE, chunk_text_for_prompt, wrap_sources
 from agent.llm import LONG_REQUEST_TIMEOUT_SECONDS, LLMResult, call_llm
 from agent.messages import msg
@@ -905,6 +906,8 @@ def run_checkers(lesson: dict, chunks: list[dict], call: ModelCall = call_llm,
         for label, future in futures.items():
             try:
                 future.result()
+            except ModelsBusyError:
+                raise
             except Exception as e:  # noqa: BLE001 - one check failing must not stop the others
                 report.failed[label] = f"{type(e).__name__}: {e}"
     # A second chance, one at a time: free models often time out only under parallel load.
@@ -912,6 +915,8 @@ def run_checkers(lesson: dict, chunks: list[dict], call: ModelCall = call_llm,
         if "MissingApiKeyError" not in report.failed[label]:
             try:
                 run(label)
+            except ModelsBusyError:
+                raise
             except Exception as e:  # noqa: BLE001
                 report.failed[label] = f"{type(e).__name__}: {e}"
     return report

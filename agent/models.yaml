@@ -76,3 +76,4 @@ conversation:
   default_screens_min: 5      # the default length offered in the clarification: source units + 3,
   default_screens_max: 12     # within these bounds
   wide_research_ideas: 5      # open research ideas when the owner accepts a wider search (default 3)
+  busy_seconds: 180           # all models of a role answer 429 this long: the owner chooses (wait, balanced, stop)

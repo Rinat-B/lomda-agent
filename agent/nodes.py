@@ -12,7 +12,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import interrupt
 
 from agent.console import log, say
-from agent.errors import NodeError
+from agent.errors import ModelsBusyError, NodeError
 from agent.guards import SOURCE_DATA_RULE, chunk_text_for_prompt, wrap_sources
 from agent.lesson_schema import PALETTES
 from agent.llm import LONG_REQUEST_TIMEOUT_SECONDS, LLMResult, call_llm
@@ -191,7 +191,8 @@ ANSWER_PROMPT = (
 
 RAG_PROMPT = (
     "You answer questions about the user's lesson source files, using ONLY the numbered "
-    "excerpts provided. Answer in Hebrew, clearly and concisely. After each fact you use, "
+    "excerpts provided, and, for a question about the agent's own choices, the recorded reasons "
+    "given before them. Answer in Hebrew, clearly and concisely. After each fact you use, "
     "cite its excerpt number in square brackets, for example [2]. Do not use outside "
     "knowledge and do not guess. If the excerpts do not contain the answer, reply with "
     f"exactly {NOT_FOUND} and nothing else."
@@ -254,6 +255,7 @@ class AgentState(TypedDict, total=False):
     research_wide: bool | None  # the owner accepted a wider web search (thin material, training)
     previous_lesson: dict | None  # the state of the lesson saved earlier in this conversation (for an edit)
     edit_of: str | None  # the saved lesson this run edits (its index.html)
+    context_reasons: str | None  # the last lesson run's recorded reasons, for a "why" question outside a gate
 
 
 def _configurable(config: RunnableConfig | None) -> dict:
@@ -283,6 +285,8 @@ def _call(
         kwargs["models"] = models
     try:
         result = call_llm(messages, **kwargs)
+    except ModelsBusyError:
+        raise  # not a node failure: the CLI offers to wait, switch profile or stop
     except Exception as e:
         raise NodeError(node, e) from e
     recorder: UsageRecorder | None = _configurable(config).get("usage_recorder")
@@ -507,6 +511,9 @@ def answer(state: AgentState, config: RunnableConfig) -> dict:
         return {"answer": msg("rag.not_found"), "sources": []}
 
     prompt = f"Excerpts:\n\n{format_excerpts(hits)}\n\nQuestion: {state['question']}"
+    if state.get("context_reasons"):  # the last lesson run's reasons: a "why" question starts there
+        prompt = (f"The agent's recorded reasons from the last lesson run (answer a question about the agent's "
+                  f"choices from these first; cite no number for them):\n{state['context_reasons']}\n\n" + prompt)
     result = _call("answer", [SystemMessage(RAG_PROMPT), HumanMessage(prompt)], config)
     if NOT_FOUND in result.text.upper():
         return {"answer": msg("rag.not_found"), "sources": []}
@@ -737,6 +744,8 @@ def research(state: AgentState, config: RunnableConfig) -> dict:
         for model in writers:  # the writer models, in order: the first that answers
             try:
                 result = openrouter_search(messages, model)
+            except ModelsBusyError:
+                raise
             except Exception as e:  # noqa: BLE001 - try the next model
                 error = e
                 continue
@@ -903,8 +912,11 @@ GATE_QUESTION_PROMPT = (
     "You help a reviewer who is approving the {subject} of an e-learning lesson. Answer the "
     "question briefly (one to three sentences) in Hebrew, using only what is given: the {subject} "
     "(with the agent's reasons for its choices), the run's state (lesson type and why, the owner's "
-    "requirements, verified web facts, progress and cost) and the source excerpts. When asked why "
-    "the agent chose something, give the recorded reason. Do not change the {subject} and do not "
+    "requirements, verified web facts, progress and cost) and the source excerpts. A 'why' question "
+    "about the agent's choices (why this type, why these topics, why separate X from Y, why this "
+    "screen) is answered FIRST from the agent's recorded reasons in the {subject} and the run state; "
+    "the source excerpts only support it. Never say the answer was not found when a recorded reason "
+    "covers it. Do not change the {subject} and do not "
     "propose a new one. If the answer is not there, say so briefly."
 ) + SOURCE_DATA_RULE.replace("{", "{{").replace("}", "}}")
 GATE_EXCERPTS_K = 4

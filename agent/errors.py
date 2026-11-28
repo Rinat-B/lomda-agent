@@ -26,6 +26,16 @@ class AllModelsFailedError(RuntimeError):
         super().__init__(f"all models failed; last error: {last!r}")
 
 
+class ModelsBusyError(AllModelsFailedError):
+    """Every model of a role kept answering 429 (rate limited) for longer than the busy window.
+    It is not swallowed by the nodes: the CLI offers to wait and retry, switch profile, or stop."""
+
+    def __init__(self, role: str, seconds: float, failures: list[tuple[str, BaseException]]):
+        super().__init__(failures)
+        self.role = role
+        self.seconds = seconds
+
+
 class NodeError(RuntimeError):
     """An error raised inside a graph node, tagged with the node name."""
 

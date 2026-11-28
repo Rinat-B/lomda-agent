@@ -21,6 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from agent.errors import ModelsBusyError
 from agent.messages import msg
 from agent.svg_clean import clean_svg
 
@@ -140,6 +141,8 @@ def candidates(title: str, motif_ideas: list[str], lesson_type: str, palette: di
     for model, future in futures.items():
         try:
             out.append(future.result())
+        except ModelsBusyError:
+            raise
         except Exception as e:  # noqa: BLE001 - the other candidate may still come
             failed[model] = f"{type(e).__name__}: {e}"
     return out, failed

@@ -26,6 +26,7 @@ import json
 import re
 
 from agent.checkers import Finding, _json_object, render_source
+from agent.errors import ModelsBusyError
 from agent.guards import SOURCE_DATA_RULE
 from agent.messages import msg
 
@@ -276,6 +277,8 @@ def run_logic_checks(lesson: dict, pages: dict[str, str], chunks: list[dict], ca
             found, _, results = future.result()
             findings += found
             calls += len(results)
+        except ModelsBusyError:
+            raise
         except Exception as e:  # noqa: BLE001 - one more try below
             retry.append((job, e))
     for job, _ in retry:
@@ -283,6 +286,8 @@ def run_logic_checks(lesson: dict, pages: dict[str, str], chunks: list[dict], ca
             found, _, results = one(job)
             findings += found
             calls += len(results)
+        except ModelsBusyError:
+            raise
         except Exception as e:  # noqa: BLE001 - recorded; the other checks go on
             failed[label(job)] = f"{type(e).__name__}: {e}"
     return findings, failed, calls

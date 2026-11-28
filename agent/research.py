@@ -25,6 +25,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from agent.errors import ModelsBusyError
+
 from agent.guards import SOURCE_DATA_RULE, scan_chunks, wrap_sources
 
 SOURCES_PATH = Path(__file__).parent / "assets" / "web_sources.json"
@@ -320,6 +322,8 @@ def _search_idea(idea: dict, search: SearchCall, budget: Callable[[], bool], tri
         run.searches += 1
         try:
             result = search(messages)
+        except ModelsBusyError:
+            raise
         except Exception as e:  # noqa: BLE001 - a failed search is noted, research goes on
             run.notes.append(f"search failed ({type(e).__name__}): {wording}")
             continue
@@ -397,6 +401,8 @@ def run_research(subject: str, material: str, small: SmallCall, search: SearchCa
     facts: list[dict] = []
     try:
         open_ideas, _ = _ideas(subject, small, config["open_ideas"], IDEAS_PROMPT)
+    except ModelsBusyError:
+        raise
     except Exception as e:  # noqa: BLE001
         open_ideas = []
         run.notes.append(f"no research ideas ({type(e).__name__})")

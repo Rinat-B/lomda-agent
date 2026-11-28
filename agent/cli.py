@@ -8,7 +8,7 @@ from langgraph.types import Command
 from agent.commands import CommandHandler
 from agent.config import configure_stdio, ensure_openrouter_key, load_env
 from agent.console import ask, log, say, say_path, show_markdown
-from agent.errors import report_error, setup_logging
+from agent.errors import ModelsBusyError, report_error, setup_logging
 from agent.gates import CostPause, GateExit, ask_gate, set_command_hook
 from agent.navigation import GoBack
 from agent.mcp_client import MCPManager, run_server
@@ -69,6 +69,7 @@ FRESH_RUN = {
     "coverage_matches": None,
     "previous_lesson": None,
     "edit_of": None,
+    "context_reasons": None,
     "cost_cap": None,
     "cost_stop": None,
     "fixed_illustrations": None,
@@ -185,12 +186,16 @@ def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = a
     except CostPause:
         say(msg("cost_cap.paused"), style="yellow")
         return True
+    except ModelsBusyError as busy:
+        if handle_busy(busy, session, graph, ask_fn, store):
+            return run_graph(session, graph, None, ask_fn, store)  # the stopped node runs again
+        return True
     except (GateExit, EOFError):
         say(msg("gate.paused"), style="yellow")
         return False
     except KeyboardInterrupt:
         paused = bool(graph.get_state(config).interrupts)
-        say(msg("gate.paused" if paused else "cli.cancelled"), style="yellow")
+        say(msg("gate.paused_at_gate" if paused else "cli.cancelled"), style="yellow")
         return True
     except Exception as e:
         report_error(e)
@@ -237,10 +242,28 @@ def run_question(question: str, session: Session, graph, ask_fn: Callable[[str],
     session.run_start = len(session.usage)
     session.history.append({"kind": "question", "text": question})
     payload = {**FRESH_RUN, "question": question}
+    reasons = reasons_text(graph, session)
+    if reasons:
+        payload["context_reasons"] = reasons
     last = session.last_run
     if last and last.get("saved_path") and last.get("lesson"):  # the next message may edit it
         payload["previous_lesson"] = {k: last.get(k) for k in PREVIOUS_LESSON_KEYS}
     return run_graph(session, graph, payload, ask_fn, store)
+
+
+def reasons_text(graph, session: Session) -> str:
+    """The recorded reasons of this conversation's last lesson run (type, topics, screens)."""
+    try:
+        values = graph.get_state(graph_config(session)).values
+    except Exception:  # noqa: BLE001 - no checkpoint yet
+        return ""
+    lines = []
+    if (values.get("reasons") or {}).get("type"):
+        lines.append(f"Lesson type {values.get('lesson_type')}: {values['reasons']['type']}")
+    lines += [f"Topic '{t['name']}': {t['reason']}" for t in values.get("topic_map") or [] if t.get("reason")]
+    lines += [f"Screen {s['number']} '{s['title']}': {s['reason']}"
+              for s in (values.get("structure") or {}).get("screens", []) if s.get("reason")]
+    return "\n".join(lines)
 
 
 def run_turn(line: str, handler: CommandHandler, graph) -> bool:
@@ -251,8 +274,80 @@ def run_turn(line: str, handler: CommandHandler, graph) -> bool:
     if result.resume:
         return run_graph(handler.session, graph, None, store=handler.store)
     if result.question:
+        waiting = open_run(handler.session, graph)
+        if waiting == "gate":  # the conversation stands at a gate: this message answers it
+            say(msg("cli.to_gate"), style="yellow")
+            return run_graph(handler.session, graph, None, ask_fn=answer_first(result.question), store=handler.store)
+        if waiting == "stopped":  # never overwrite a run that stopped in the middle
+            say(msg("cli.unfinished_run"), style="yellow")
+            return True
         return run_question(result.question, handler.session, graph, store=handler.store)
     return True
+
+
+BUSY_CHOICES = ("1", "2", "3")
+
+
+def handle_busy(busy, session: Session, graph, ask_fn: Callable[[str], str] = ask, store=None,
+                sleep: Callable[[float], None] | None = None) -> bool:
+    """All the free models of a role are rate limited: say so in Hebrew and let the owner choose:
+    1 wait a few minutes and try again (a progress line), 2 switch to balanced (the cost and [Y/N]),
+    3 stop here (the run is saved for /resume). True = run the stopped node again."""
+    import time as _time
+
+    from agent.commands import CommandHandler
+    from agent.llm import reset_unavailable_models
+
+    sleep = sleep or _time.sleep
+    if store is not None:
+        store.save(session)
+    say(msg("busy.title", role=msg(f"commands.model.roles.{busy.role}"), minutes=max(1, round(busy.seconds / 60))),
+        style="yellow")
+    for _ in range(3):
+        choice = ask_fn(msg("busy.ask")).strip()
+        if choice in BUSY_CHOICES:
+            break
+        say(msg("busy.again"), style="yellow")
+    else:
+        choice = "3"
+    if choice == "1":
+        wait = BUSY_WAIT_MINUTES * 60
+        for done in range(0, wait, 30):
+            log(msg("busy.waiting", done=done // 60, total=BUSY_WAIT_MINUTES))
+            sleep(min(30, wait - done))
+        reset_unavailable_models()
+        return True
+    if choice == "2" and CommandHandler(session, ask_line=ask_fn).model("balanced"):
+        return True
+    say(msg("busy.stopped"), style="yellow")
+    return False
+
+
+BUSY_WAIT_MINUTES = 3
+
+
+def open_run(session: Session, graph) -> str | None:
+    """"gate" when this conversation waits at a gate, "stopped" when a lesson run stopped inside a
+    node (closed, Ctrl+C, an error), else None (a new message may start a new run)."""
+    try:
+        snapshot = graph.get_state(graph_config(session))
+    except Exception:  # noqa: BLE001 - no checkpoint yet
+        return None
+    if snapshot.interrupts:
+        return "gate"
+    if snapshot.next and snapshot.values.get("lesson_type"):
+        return "stopped"
+    return None
+
+
+def answer_first(first: str, ask_fn: Callable[[str], str] = ask) -> Callable[[str], str]:
+    """ask() that gives `first` to the next prompt (the gate the conversation waits at), then asks."""
+    pending = [first]
+
+    def answer(prompt: str) -> str:
+        return pending.pop() if pending else ask_fn(prompt)
+
+    return answer
 
 
 def check_models() -> None:

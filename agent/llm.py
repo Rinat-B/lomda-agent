@@ -21,7 +21,7 @@ from langchain_core.messages import BaseMessage
 from langchain_openai import ChatOpenAI
 
 from agent.console import log
-from agent.errors import AllModelsFailedError, MissingApiKeyError, daily_quota_info, status_code
+from agent.errors import AllModelsFailedError, MissingApiKeyError, ModelsBusyError, daily_quota_info, status_code
 from agent.messages import msg
 
 MODELS_PATH = Path(__file__).parent / "models.yaml"
@@ -104,6 +104,7 @@ def unavailable_models() -> dict[str, str]:
 
 def reset_unavailable_models() -> None:
     _unavailable.clear()
+    _busy_since.clear()
 
 
 def set_role_models(role: str, models: list[str] | None) -> None:
@@ -234,7 +235,46 @@ def _switch_to_free(error: BaseException) -> bool:
     return True
 
 
+# Busy: every model of a role answers 429. The call waits and tries the list again, with a progress
+# line, for up to BUSY_SECONDS since the role's first 429 in a row (models.yaml: conversation.busy_seconds);
+# then ModelsBusyError, which the CLI turns into a choice. 0 = off (tests).
+BUSY_SECONDS: float | None = None
+BUSY_RETRY_SECONDS = 20
+_busy_since: dict[str, float] = {}
+
+
+def busy_seconds() -> float:
+    if BUSY_SECONDS is not None:
+        return BUSY_SECONDS
+    return float((load_config().get("conversation") or {}).get("busy_seconds", 180))
+
+
 def call_llm(
+    messages: list[BaseMessage],
+    timeout: float = REQUEST_TIMEOUT_SECONDS,
+    role: str = "writer",
+    models: list[str] | None = None,
+) -> LLMResult:
+    """call_llm_once, and while every model answers 429: wait and try again (a progress line every
+    BUSY_RETRY_SECONDS), until the role has been busy for busy_seconds(); then ModelsBusyError."""
+    limit = busy_seconds()
+    while True:
+        try:
+            result = call_llm_once(messages, timeout=timeout, role=role, models=models)
+            _busy_since.pop(role, None)
+            return result
+        except AllModelsFailedError as e:
+            if limit <= 0 or not e.failures or not all(status_code(err) == 429 for _, err in e.failures):
+                raise
+            since = _busy_since.setdefault(role, time.monotonic())
+            waited = time.monotonic() - since
+            if waited >= limit:
+                raise ModelsBusyError(role, waited, e.failures) from e
+            log(msg("llm.busy_wait", role=role, waited=int(waited), limit=int(limit)))
+            time.sleep(min(BUSY_RETRY_SECONDS, max(1.0, limit - waited)))
+
+
+def call_llm_once(
     messages: list[BaseMessage],
     timeout: float = REQUEST_TIMEOUT_SECONDS,
     role: str = "writer",
@@ -264,7 +304,7 @@ def call_llm(
                 raise
             if code == 402:
                 if _switch_to_free(e):
-                    return call_llm(messages, timeout=timeout, role=role)  # the free list, not `models`
+                    return call_llm_once(messages, timeout=timeout, role=role)  # the free list, not `models`
                 raise
             if daily_quota_info(e) is not None:
                 free_quota_hit = True

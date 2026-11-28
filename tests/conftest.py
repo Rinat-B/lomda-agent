@@ -111,3 +111,11 @@ def no_motif_preview(monkeypatch):
     from agent import cli
 
     monkeypatch.setattr(cli, "preview_motifs", lambda candidates, palette: None)
+
+
+@pytest.fixture(autouse=True)
+def no_busy_wait(monkeypatch):
+    """Rate limits in tests fail at once (the busy wait is tested on its own)."""
+    from agent import llm
+
+    monkeypatch.setattr(llm, "BUSY_SECONDS", 0)
