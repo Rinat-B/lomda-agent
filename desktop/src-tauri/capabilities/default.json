@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The main window: core APIs only (the sidecar is started from Rust).",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

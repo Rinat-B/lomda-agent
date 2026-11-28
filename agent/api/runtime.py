@@ -168,6 +168,8 @@ class Runtime:
         from agent.gates import is_gate_command
 
         text = (text or "").strip()
+        if not (self.busy() and self.gates.pending is None):
+            self.bus.emit("user", text=text)
         if self.gates.pending is not None:
             if is_gate_command(text):
                 self.handler.handle(text)
@@ -190,6 +192,7 @@ class Runtime:
         if self.session.files:
             self.store.save(self.session)  # keep the current conversation before switching
         self.store.restore(thread_id, self.session)
+        self.bus.emit("session_new", thread_id=thread_id)
         self.bus.emit("line", style="success", text=msg("desktop.resumed", files=len(self.session.files),
                                                          chunks=len(self.session.index)))
         self.bus.emit("files", files=self.files())
@@ -206,6 +209,7 @@ class Runtime:
         if self.busy():
             raise Busy
         self.handler.new()
+        self.bus.emit("session_new", thread_id=self.session.thread_id)
         self.bus.emit("files", files=self.files())
         self.bus.emit("cost", totals=self.totals())
 
