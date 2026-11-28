@@ -154,6 +154,53 @@ Misread:
 
 The risky misread is "never mind, let's drop it" read as approval at gate 3. The file-writing [Y/N] that follows gate 3 still stops it: nothing is saved without an explicit Y.
 
+## Final check on unseen material (28.11.2026)
+
+Two lessons built in the exe, by the content owner, from material the agent had never seen (a fictional
+dental-clinic network): a training deck on serving tense or angry patients (`customer_service.pptx`) and a
+mandatory privacy procedure (`privacy_policy.docx`), both in `evals/fixtures/`. Balanced profile (Sonnet
+writing, Gemini Flash checking), `MAX_COST_USD=1.5`. The lessons with their rebuilt reports:
+[examples/holdout_training](../../examples/holdout_training) and
+[examples/holdout_compliance](../../examples/holdout_compliance).
+
+| | service (training) | privacy (compliance) |
+| --- | --- | --- |
+| screens | 6 | 12 |
+| model calls | 39 | 40 |
+| cost | $1.43 | $1.46 |
+| time from the start of the build (with the gates) | 51 minutes | 26 minutes |
+| web research | 8 searches, 3 facts verified, one used (gov.il) | none (compliance) |
+| fix rounds | 1, then stopped at the cost cap before round 2 | 1, then stopped at the cap before its re-check |
+| findings | 18: 14 fixed, 2 open, 2 maybe fixed (not re-checked) | 20: 10 fixed, 0 open, 10 maybe fixed |
+| coverage of the source's key points (rebuilt report) | 53/55 (96%) | 27/33 (82%) |
+
+**Manual check against the source: no factual error.** Every number and rule of both lessons was compared
+with the slides and the procedure's sections (the numbers in the lessons were also checked in code: the only
+ones not in the source are times and amounts inside question scenarios, and one verified web fact). What the
+lessons leave out, the rebuilt reports now show: the "what to do when the target is not met" column for written
+inquiries and complaints (service), and the permissions of the hygienist, the dentist and the IT supplier
+(privacy). Three statements go a little beyond the wording, none contradicts it: privacy screen 12 option D says
+the confidentiality statement is also signed in the first month (section 8.1 dates only the training); the
+web fact says "community clinics" where the verified quote says "clinics"; and "the panic button summons a
+professional" is drawn from "connected to the network's security center".
+
+**Found by the check, and fixed** (`docs/dev_log/final_day_log.md`):
+
+- the report listed as open findings whose quoted text the fix had already removed (no re-check after the
+  cost cap): now a separate list, "maybe fixed, not checked again" (found in code);
+- coverage called taught points missing (paraphrase, "two hours" vs "2 hours", Hebrew word forms, details of
+  the training itself): dual forms and light stems, a small-model quote verified in code, and points about the
+  training itself dropped; tested with both lessons (`tests/test_holdout_report.py`);
+- "screen -" for a whole-lesson finding; list intros that are not sentences ("every employee"); lists from
+  tables that drop columns or rows (writer principle, code check);
+- the demo: a message typed while a gate waited started a new run and overwrote the conversation (the gate
+  and `/resume` lost it, and "why" got "not found"); free models answering 429 for an hour without a word;
+  files of two kinds mixed silently; `.env` looked for only next to the exe; a checker model that had left
+  OpenRouter; "never mind, let's drop it" read as N with a comment by the code before any model.
+
+The number of key points depends on how finely the small model splits the source (19 to 55 for the same deck in
+different extractions), so coverage percentages are comparable within one report, not between runs.
+
 ## Day 10: real run with the new checks
 
 A free run that was stopped mid-way and resumed from its checkpoint, compared with day 9:

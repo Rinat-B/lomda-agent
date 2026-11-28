@@ -1,0 +1,120 @@
+<!doctype html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>סימולציית שיחת טלפון</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#14181F;color:#E7EAEE;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:15px;line-height:1.4;padding:8px}
+  .wrap{max-width:100%;width:100%;margin:0 auto;background:#1D232C;border:1px solid #3A4452;border-radius:12px;padding:10px}
+  h1{font-size:16px;margin:0 0 6px;color:#A9BFD3}
+  .status{display:flex;align-items:center;gap:6px;font-size:13px;color:#AEB6C2;margin-bottom:8px;flex-wrap:wrap}
+  .dot{width:10px;height:10px;border-radius:50%;background:#86CFA3;display:inline-block}
+  label{display:block;font-size:13px;color:#AEB6C2;margin-bottom:3px}
+  select{width:100%;background:#14181F;color:#E7EAEE;border:1px solid #3A4452;border-radius:8px;padding:7px;font-size:15px;font-family:inherit}
+  .bubble{background:#3B3A26;border:1px solid #3A4452;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:15px}
+  .bubble b{color:#A9BFD3;font-size:12px;display:block}
+  .actions{display:flex;flex-wrap:wrap;gap:6px}
+  button{font-family:inherit;font-size:14px;background:#86AEDD;color:#0F141A;border:1px solid #86AEDD;border-radius:8px;padding:8px 10px;cursor:pointer;flex:1 1 100px;min-height:40px;font-weight:600}
+  button:hover{background:#A9BFD3}
+  button.secondary{background:transparent;color:#86AEDD}
+  :focus-visible{outline:3px solid #E7EAEE;outline-offset:2px}
+  .result{margin-top:8px;min-height:58px;border:1px solid #3A4452;border-radius:10px;padding:8px 10px;background:#14181F;font-size:14px}
+  .result.ok{border-color:#86CFA3}
+  .result.bad{border-color:#F2968D}
+  .result .t{font-weight:700;margin-bottom:2px}
+  .ok .t{color:#86CFA3}
+  .bad .t{color:#F2968D}
+  .msg{background:#1D232C;border:1px dashed #86AEDD;border-radius:8px;padding:5px 8px;margin-top:4px;color:#E7EAEE}
+  .prog{font-size:13px;color:#AEB6C2;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>סימולציית שיחת טלפון</h1>
+  <div class="status"><span class="dot" aria-hidden="true"></span><span>שיחה פעילה · זהות המטופל אומתה</span></div>
+
+  <label for="req">בקשת המטופל</label>
+  <select id="req"></select>
+
+  <div class="bubble"><b>המטופל אומר:</b><span id="say"></span></div>
+
+  <div class="actions" role="group" aria-label="בחירת פעולה של עובד הקבלה">
+    <button type="button" data-a="answer">למסור את המידע</button>
+    <button type="button" data-a="refer">להפנות לרופא המטפל</button>
+    <button type="button" data-a="msg">לנסח הודעה מצומצמת</button>
+  </div>
+
+  <div class="result" id="res" aria-live="polite">בחרו פעולה כדי לראות את התוצאה.</div>
+  <div class="prog" id="prog"></div>
+</div>
+
+<script>
+var items=[
+ {name:"מועד תור",say:"מתי התור הבא שלי במרפאה?",right:"answer",
+  ok:"מועד התור נמסר למטופל. מועדי תורים הם מידע שעובד קבלה רשאי למסור גם לאחר אימות זהות.",
+  hint:"בדקו שוב: איזה סוג מידע מבקש המטופל, ומי רשאי למסור אותו?"},
+ {name:"יתרת תשלום",say:"כמה נשאר לי לשלם?",right:"answer",
+  ok:"יתרת התשלום נמסרה למטופל. יתרות תשלום הן מידע שעובד קבלה רשאי למסור גם לאחר אימות זהות.",
+  hint:"בדקו שוב: איזה סוג מידע מבקש המטופל, ומי רשאי למסור אותו?"},
+ {name:"ממצא בצילום",say:"מה נראה בצילום שעשיתי? מה הממצא?",right:"refer",
+  ok:"הבקשה הופנתה לרופא המטפל. מידע על ממצאי צילומים יימסר על ידי הרופא המטפל בלבד.",
+  hint:"בדקו שוב: מהו סוג המידע המבוקש, והאם זו הפעולה המתאימה לו?"},
+ {name:"השארת הודעה",say:"אפשר להשאיר לי הודעה?",right:"msg",
+  ok:"ההודעה נוסחה בצורה מצומצמת: היא כוללת רק את שם הסניף ובקשה לחזור למרפאה, בלי מידע רפואי כלשהו.",
+  msg:"הודעה: ״כאן סניף [שם הסניף]. נא לחזור למרפאה.״",
+  hint:"בדקו שוב: האם הפעולה שבחרתם מתאימה לבקשה להשאיר הודעה?"}
+];
+var done=[false,false,false,false];
+var sel=document.getElementById("req"),say=document.getElementById("say"),res=document.getElementById("res"),prog=document.getElementById("prog");
+var labels={answer:"מסרתם את המידע",refer:"הפניתם לרופא המטפל",msg:"ניסחתם הודעה מצומצמת"};
+
+function fillSel(){
+  var cur=sel.selectedIndex<0?0:sel.selectedIndex;
+  sel.innerHTML="";
+  items.forEach(function(it,i){
+    var o=document.createElement("option");
+    o.value=i;o.textContent=(done[i]?"✓ ":"")+(i+1)+". "+it.name;
+    sel.appendChild(o);
+  });
+  sel.selectedIndex=cur;
+}
+function show(){
+  var it=items[sel.selectedIndex];
+  say.textContent=" ״"+it.say+"״";
+  res.className="result";
+  res.textContent="בחרו פעולה כדי לראות את התוצאה.";
+  upd();
+}
+function upd(){
+  var n=done.filter(Boolean).length;
+  prog.textContent="טופלו "+n+" מתוך 4 בקשות."+(n===4?" כל הבקשות טופלו.":"");
+}
+sel.addEventListener("change",show);
+document.querySelectorAll("button[data-a]").forEach(function(b){
+  b.addEventListener("click",function(){
+    var i=sel.selectedIndex,it=items[i],a=b.getAttribute("data-a");
+    res.innerHTML="";
+    var t=document.createElement("div");t.className="t";
+    var p=document.createElement("div");
+    if(a===it.right){
+      done[i]=true;
+      res.className="result ok";
+      t.textContent="נכון — "+labels[a];
+      p.textContent=it.ok;
+      res.appendChild(t);res.appendChild(p);
+      if(it.msg){var m=document.createElement("div");m.className="msg";m.textContent=it.msg;res.appendChild(m);}
+      var keep=i;fillSel();sel.selectedIndex=keep;upd();
+    }else{
+      res.className="result bad";
+      t.textContent="עדיין לא — "+labels[a];
+      p.textContent=it.hint;
+      res.appendChild(t);res.appendChild(p);
+    }
+  });
+});
+fillSel();show();
+</script>
+</body>
+</html>

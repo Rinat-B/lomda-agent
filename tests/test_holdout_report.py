@@ -98,3 +98,13 @@ def test_the_writer_is_told_about_list_intros_tables_and_inviting_illustrations(
     assert "ends with a colon" in WRITE_PROMPT and "keeps every column" in WRITE_PROMPT
     assert "every row" in WRITE_PROMPT
     assert "inviting and colourful" in BUILD_PROMPT and "4.5:1" in BUILD_PROMPT
+
+
+def test_points_about_the_training_itself_are_dropped():
+    from agent.evaluation import about_the_training, parse_key_points
+
+    assert about_the_training("עובד קבלה חדש חייב להשתתף בהדרכת שירות בחודש הראשון לעבודתו.")
+    assert about_the_training("ההדרכה כוללת תרגול מעשי בזוגות ונמשכת כ-45 דקות.")
+    assert not about_the_training("יש להשיב להודעה שהושארה תוך שעתיים עבודה.")
+    reply = '{"points": [{"text": "ההדרכה נמשכת 45 דקות", "source": "s"}, {"text": "מעדכנים בדקה ה-15", "source": "s"}]}'
+    assert [p["text"] for p in parse_key_points(reply)] == ["מעדכנים בדקה ה-15"]

@@ -240,10 +240,20 @@ def key_points_messages(chunks: list[dict]) -> tuple[str, str]:
 def parse_key_points(text: str) -> list[dict]:
     points = [{"text": _text(p.get("text")), "source": _text(p.get("source"))}
               for p in _items(_json_object(text, "points"), "points")]
-    points = [p for p in points if p["text"]]
+    points = [p for p in points if p["text"] and not about_the_training(p["text"])]
     if not points:
         raise ValueError("the points list is empty")
     return points
+
+
+def about_the_training(text: str) -> bool:
+    """A point about the training itself (who takes it, when, how long, how it is practised): not
+    something the learner applies at work, so not a key point (the prompt says so; free models do
+    not always follow it)."""
+    from agent.checkers import WORDS_PATH, words
+
+    training = set(json.loads(WORDS_PATH.read_text(encoding="utf-8")).get("training_itself", []))
+    return any(w in training for w in words(text))
 
 
 def screen_text(screen: dict) -> str:

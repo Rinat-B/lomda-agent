@@ -1,0 +1,109 @@
+<!doctype html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>סרגל הפיצוי</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#FFFFFF;color:#1F2933;font-family:Arial,"Segoe UI",sans-serif;font-size:14px;line-height:1.35}
+.wrap{max-width:100%;width:360px;margin:0 auto;padding:6px 8px}
+h1{font-size:16px;margin:0 0 4px;color:#1D63A0}
+fieldset{border:1px solid #C5CED8;border-radius:8px;background:#F3F6F9;margin:0 0 5px;padding:4px 6px}
+legend{font-weight:bold;font-size:13px;padding:0 4px}
+.types{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.types label{display:block;border:1px solid #C5CED8;border-radius:6px;background:#fff;padding:3px 5px;font-size:13px;cursor:pointer}
+.types label:has(input:checked){background:#FFF3BF;border-color:#1D63A0;font-weight:bold}
+.types label:has(input:focus-visible){outline:3px solid #1D63A0;outline-offset:1px}
+.types input{margin-inline-end:4px}
+.sl{background:#F3F6F9;border:1px solid #C5CED8;border-radius:8px;padding:4px 6px;margin-bottom:5px}
+.sl label{font-weight:bold;font-size:13px;display:block}
+input[type=range]{width:100%;margin:2px 0;accent-color:#1D63A0}
+input[type=range]:focus-visible{outline:3px solid #1D63A0;outline-offset:2px}
+input[type=range]:disabled{opacity:.5}
+.bar{position:relative;display:flex;height:12px;border-radius:6px;overflow:hidden;border:1px solid #C5CED8}
+.bar span{display:block;height:100%}
+.s1{width:25%;background:#256B5C}.s2{width:58.33%;background:#1D63A0}.s3{width:16.67%;background:#4B5866}
+.mk{position:absolute;top:-1px;width:4px;height:14px;background:#1F2933;margin-inline-start:-2px}
+.leg{display:flex;font-size:11px;color:#4B5866;justify-content:space-between;margin-top:2px}
+.auth{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:5px}
+.auth div{border:2px solid #C5CED8;border-radius:6px;padding:3px;text-align:center;font-size:12px;background:#fff;color:#4B5866}
+.auth div.on{background:#FFF3BF;border-color:#1B6E3F;color:#1F2933;font-weight:bold}
+.res{border:1px solid #C5CED8;border-radius:8px;padding:4px 6px;background:#fff;font-size:13px}
+.res p{margin:0 0 3px}
+.bad{color:#A9231A;font-weight:bold}
+.ok{color:#1B6E3F;font-weight:bold}
+.note{font-size:12px;color:#4B5866;margin:4px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>סרגל הפיצוי</h1>
+
+<fieldset>
+<legend>סוג הפיצוי</legend>
+<div class="types">
+<label><input type="radio" name="t" value="credit" checked>זיכוי לטיפול הבא</label>
+<label><input type="radio" name="t" value="fee">ביטול דמי אי-הגעה</label>
+<label><input type="radio" name="t" value="appt">תור מועדף</label>
+<label><input type="radio" name="t" value="cash">כסף מזומן</label>
+</div>
+</fieldset>
+
+<div class="sl">
+<label for="amt">סכום הזיכוי לטיפול הבא: <span id="val">100</span> ₪</label>
+<input type="range" id="amt" min="10" max="600" step="10" value="100">
+<div class="bar" aria-hidden="true"><span class="s1"></span><span class="s2"></span><span class="s3"></span><i class="mk" id="mk"></i></div>
+<div class="leg" aria-hidden="true"><span>עד 150</span><span>151–500</span><span>מעל 500</span></div>
+</div>
+
+<div class="auth" aria-hidden="true">
+<div id="a1">קבלה</div><div id="a2">מנהל סניף</div><div id="a3">מנהל שירות ארצי</div>
+</div>
+
+<div class="res" aria-live="polite">
+<p id="who"></p>
+<p id="rec"></p>
+</div>
+<p class="note">מציעים פיצוי רק אחרי שהמטופל נרגע ושמענו מה קרה. מתייעצים עם מנהל הסניף לפני שמבטיחים משהו.</p>
+</div>
+
+<script>
+var amt=document.getElementById('amt'),val=document.getElementById('val'),mk=document.getElementById('mk');
+var who=document.getElementById('who'),rec=document.getElementById('rec');
+var ids=['a1','a2','a3'].map(function(i){return document.getElementById(i)});
+function type(){return document.querySelector('input[name=t]:checked').value}
+function setOn(n){ids.forEach(function(e,i){e.className=(i===n)?'on':''})}
+function update(){
+  var t=type(),v=+amt.value;
+  val.textContent=v;
+  mk.style.insetInlineStart=(v/600*100)+'%';
+  amt.disabled=(t!=='credit');
+  if(t==='credit'){
+    var n=v<=150?0:(v<=500?1:2);
+    setOn(n);
+    var s=['<span class="ok">בסמכות הקבלה:</span> זיכוי של עד 150 ₪ לטיפול הבא.',
+      '<span class="ok">נדרש אישור מנהל הסניף:</span> יותר מ-150 ₪ ועד 500 ₪.',
+      '<span class="ok">נדרש אישור מנהל השירות הארצי:</span> יותר מ-500 ₪.'];
+    who.innerHTML='זיכוי של '+v+' ₪ לטיפול הבא. '+s[n];
+    rec.innerHTML='<b>בכרטסת המטופל:</b> רושמים את הזיכוי עם הקוד "ש-7", כדי שהסניף הבא יראה אותו.';
+  }else if(t==='fee'){
+    setOn(0);
+    who.innerHTML='ביטול דמי אי-הגעה (80 ₪): <span class="ok">בסמכות הקבלה</span>, פעם אחת בשנה למטופל. הסרגל משמש לזיכוי בלבד.';
+    rec.innerHTML='<b>בכרטסת המטופל:</b> הטקסט קובע את הקוד "ש-7" לכל זיכוי; לסוג פיצוי זה לא נקבע בו רישום נפרד.';
+  }else if(t==='appt'){
+    setOn(0);
+    who.innerHTML='תור מועדף תוך 3 ימי עבודה: <span class="ok">בסמכות הקבלה</span>. הסרגל משמש לזיכוי בלבד.';
+    rec.innerHTML='<b>בכרטסת המטופל:</b> הטקסט קובע את הקוד "ש-7" לכל זיכוי; לסוג פיצוי זה לא נקבע בו רישום נפרד.';
+  }else{
+    setOn(-1);
+    who.innerHTML='<span class="bad">בשום מקרה אסור לתת פיצוי בכסף מזומן.</span> הסרגל משמש לזיכוי בלבד.';
+    rec.innerHTML='<b>בכרטסת המטופל:</b> אין פיצוי במזומן לרשום.';
+  }
+}
+amt.addEventListener('input',update);
+Array.prototype.forEach.call(document.querySelectorAll('input[name=t]'),function(r){r.addEventListener('change',update)});
+update();
+</script>
+</body>
+</html>

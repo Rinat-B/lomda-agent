@@ -1,0 +1,153 @@
+<!doctype html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>סימולציית שיחה עם מטופל נסער</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#FFFFFF;color:#1F2933;font-family:Arial,"Segoe UI",sans-serif;font-size:15px;line-height:1.4}
+.wrap{max-width:100%;padding:8px 10px}
+h1{font-size:17px;margin:0 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+label{font-weight:bold;font-size:14px}
+select{font:inherit;padding:4px 6px;border:1px solid #C5CED8;border-radius:6px;background:#fff;color:#1F2933;max-width:100%}
+.panel{background:#F3F6F9;border:1px solid #C5CED8;border-radius:8px;padding:8px;margin-bottom:6px}
+.meterline{display:flex;gap:3px;margin:4px 0}
+.seg{flex:1;height:14px;border-radius:3px;background:#fff;border:1px solid #C5CED8}
+.seg.on{border-color:transparent}
+.lvl{font-size:14px}
+.lvl b{font-size:15px}
+h2{font-size:15px;margin:0 0 6px}
+.opts{display:flex;flex-direction:column;gap:6px}
+button{font:inherit;cursor:pointer;border-radius:8px;padding:8px 10px;text-align:right}
+.opt{background:#fff;color:#1F2933;border:1px solid #1D63A0}
+.opt:hover{background:#FFF3BF}
+.primary{background:#1D63A0;color:#FFFFFF;border:1px solid #1D63A0}
+:focus-visible{outline:3px solid #1D63A0;outline-offset:2px}
+h2:focus{outline:none}
+#fb{min-height:40px;padding:6px 8px;border-radius:8px;border:1px solid #C5CED8;background:#fff;font-size:14px}
+#fb.good{border-color:#1B6E3F;color:#1B6E3F}
+#fb.badc{border-color:#A9231A;color:#A9231A}
+#fb.neutral{color:#1F2933}
+ol{margin:4px 0 0;padding-inline-start:20px;font-size:13px;color:#4B5866}
+.sum{background:#FFF3BF;border:1px solid #C5CED8;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:14px}
+.muted{color:#4B5866;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>סימולציית שיחה עם מטופל נסער</h1>
+<div class="row">
+<label for="mode">סדר הצעדים:</label>
+<select id="mode">
+<option value="normal">לפי הסדר שבטקסט</option>
+<option value="rev">בסדר הפוך (מתחילים מהפתרון)</option>
+</select>
+<button class="primary" id="restart" type="button">התחלה מחדש</button>
+</div>
+<div class="panel">
+<div class="lvl">מד המתח של המטופל: <b id="lvltxt"></b> <span id="chg"></span></div>
+<div class="meterline" id="meter" role="img" aria-label=""></div>
+</div>
+<div class="panel" id="stepbox">
+<h2 id="stephead" tabindex="-1"></h2>
+<div class="opts" id="opts"></div>
+</div>
+<div id="fb" class="neutral" role="status" aria-live="polite">בחרו משפט לכל צעד ועקבו אחרי מד המתח.</div>
+<div id="built"></div>
+<div id="sum" aria-live="polite"></div>
+</div>
+<script>
+(function(){
+var MAX=8,START=6;
+var steps={
+1:{name:"מקשיבים",opts:[
+{t:"״תירגע.״",k:"bad",h:"המשפט הזה נשמע כמו התחמקות ובדרך כלל מעלה את הטון."},
+{t:"שותקים ומקשיבים עד הסוף, בלי להפריע ובלי להצדיק.",k:"ok",drop:3},
+{t:"״אני מבין שחיכית הרבה זמן, וזה באמת מתסכל.״",k:"other",h:"המשפט הזה שייך לצעד אחר."}]},
+2:{name:"משקפים",opts:[
+{t:"״אעדכן אותך תוך 10 דקות, גם אם אין חדש.״",k:"other",h:"המשפט הזה שייך לצעד אחר."},
+{t:"״אני מבין שחיכית הרבה זמן, וזה באמת מתסכל.״",k:"ok",drop:1},
+{t:"״כולם מחכים, לא רק אתה.״",k:"bad",h:"המשפט הזה נשמע כמו התחמקות ובדרך כלל מעלה את הטון."}]},
+3:{name:"מתנצלים על החוויה",opts:[
+{t:"״אני מצטער על החוויה שעברת, גם אם העיכוב לא באשמתנו.״",k:"ok",drop:1},
+{t:"״אני מצטער, אבל זאת המדיניות.״",k:"bad",h:"משהו במילים האלה מבטל את ההתנצלות, ובדרך כלל זה מעלה את הטון."},
+{t:"שותקים ומקשיבים עד הסוף, בלי להפריע ובלי להצדיק.",k:"other",h:"זה שייך לצעד אחר."}]},
+4:{name:"מציעים פתרון עם זמן",opts:[
+{t:"״זה לא תלוי בי.״",k:"bad",h:"המשפט הזה נשמע כמו התחמקות ובדרך כלל מעלה את הטון."},
+{t:"״אני מצטער על החוויה שעברת, גם אם העיכוב לא באשמתנו.״",k:"other",h:"המשפט הזה שייך לצעד אחר."},
+{t:"״אעדכן אותך תוך 10 דקות, גם אם אין חדש.״",k:"ok",drop:1}]}
+};
+var mode=document.getElementById('mode'),meter=document.getElementById('meter'),lvltxt=document.getElementById('lvltxt'),chg=document.getElementById('chg'),
+head=document.getElementById('stephead'),opts=document.getElementById('opts'),fb=document.getElementById('fb'),built=document.getElementById('built'),sum=document.getElementById('sum'),stepbox=document.getElementById('stepbox');
+var order,idx,level,log,heard;
+for(var i=0;i<MAX;i++){var s=document.createElement('span');s.className='seg';meter.appendChild(s);}
+function lname(l){return l>=6?"גבוה":l>=3?"בינוני":l>=1?"נמוך":"רגוע";}
+function drawMeter(change){
+var segs=meter.children,col=level>=6?"#A9231A":level>=3?"#1D63A0":"#1B6E3F";
+for(var i=0;i<MAX;i++){var on=i<level;segs[i].className='seg'+(on?' on':'');segs[i].style.background=on?col:'#fff';}
+lvltxt.textContent=lname(level);
+chg.textContent=change?"("+change+")":"";
+meter.setAttribute('aria-label','מד המתח: '+lname(level));
+}
+function setFb(msg,cls){fb.textContent=msg;fb.className=cls;}
+function start(){
+order=mode.value==='rev'?[4,3,2,1]:[1,2,3,4];
+idx=0;level=START;log=[];heard=false;sum.innerHTML='';
+drawMeter('');renderStep(false);renderBuilt();
+setFb(mode.value==='rev'?"הפעם מתחילים מהצעד האחרון. בחרו משפט לכל צעד.":"בחרו משפט לכל צעד ועקבו אחרי מד המתח.","neutral");
+}
+function renderBuilt(){
+if(!log.length){built.innerHTML='';return;}
+var h='<div class="muted" style="margin-top:6px">התגובה שנבנתה עד כה:</div><ol>';
+log.forEach(function(x){h+='<li>'+x+'</li>';});
+built.innerHTML=h+'</ol>';
+}
+function renderStep(focus){
+opts.innerHTML='';
+if(idx>=order.length){stepbox.style.display='none';return;}
+stepbox.style.display='';
+var n=order[idx],st=steps[n];
+head.textContent='צעד '+(idx+1)+' מתוך 4: '+st.name;
+st.opts.forEach(function(o){
+var b=document.createElement('button');b.type='button';b.className='opt';b.textContent=o.t;
+b.addEventListener('click',function(){choose(o,st);});
+opts.appendChild(b);
+});
+if(focus)head.focus();
+}
+function choose(o,st){
+if(o.k==='ok'){
+var msg,change;
+if(order[idx]===1){heard=true;}
+if(order[idx]===1||heard){
+level=Math.max(0,level-o.drop);change='המתח ירד';
+msg='נכון. המתח ירד.';
+}else{
+change='המתח לא ירד';
+msg='המשפט נאמר, אבל המתח לא ירד: המטופל עדיין לא הרגיש שהקשיבו לו.';
+}
+log.push(st.name+': '+o.t);
+idx++;
+drawMeter(change);renderBuilt();
+if(idx>=order.length){finish();setFb(msg,'good');}
+else{renderStep(true);setFb(msg+' עוברים לצעד הבא.','good');}
+}else{
+if(o.k==='bad'){level=Math.min(MAX,level+1);drawMeter('המתח עלה');setFb('המתח עלה. '+o.h+' נסו שוב.','badc');}
+else{drawMeter('המתח לא ירד');setFb('המתח לא ירד. '+o.h+' נסו שוב.','badc');}
+}
+}
+function finish(){
+var t=mode.value==='rev'
+?'סיכום: כשהפתרון והמשפטים האחרים באים לפני ההקשבה, המתח נשאר גבוה יותר מאשר בסדר הרגיל ('+lname(level)+'). נסו גם את הסדר שבטקסט ובדקו את ההבדל.'
+:'סיכום: לפי הסדר, מד המתח ירד ל־'+lname(level)+'. נסו גם את הסדר ההפוך ובדקו מה קורה. רוב המצבים נפתרים כבר בשלב ההקשבה, עוד לפני ההתנצלות והפתרון.';
+sum.innerHTML='<div class="sum"></div>';sum.firstChild.textContent=t;
+}
+mode.addEventListener('change',start);
+document.getElementById('restart').addEventListener('click',start);
+start();
+})();
+</script>
+</body>
+</html>

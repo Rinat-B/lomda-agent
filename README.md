@@ -228,4 +228,6 @@ QUICKSTART.txt                                 download, first run, key and limi
 
 ## Not built yet
 
-- `/model` command; optional narration; the desktop app (bonus track)
+- The desktop app (track B: React, Tauri and a FastAPI sidecar over the same graph) was not built; it is
+  considered for a future version. The CLI (`agent.exe`) is the required track and covers every requirement.
+- Optional narration.

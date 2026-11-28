@@ -1,0 +1,98 @@
+<!doctype html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בחירת תפקיד ומשימה</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#14181F;color:#E7EAEE;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:14px;line-height:1.4;padding:8px;max-width:100%}
+.wrap{max-width:360px;margin:0 auto;display:flex;flex-direction:column;gap:7px}
+h1{font-size:15px;margin:0;color:#A9BFD3}
+.card{background:#1D232C;border:1px solid #3A4452;border-radius:8px;padding:8px}
+label,legend{color:#AEB6C2;font-size:12px}
+select{width:100%;margin-top:3px;background:#14181F;color:#E7EAEE;border:1px solid #3A4452;border-radius:6px;padding:7px;font-size:14px;font-family:inherit}
+.task{background:#3B3A26;border-radius:6px;padding:6px 8px;margin-top:6px;font-size:13px}
+.task b{color:#E7EAEE}
+fieldset{border:0;margin:0;padding:0}
+.opts{display:flex;gap:5px;margin-top:4px;flex-wrap:wrap}
+.opt{flex:1 1 90px;position:relative}
+.opt input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.opt span{display:block;text-align:center;padding:7px 4px;border:1px solid #3A4452;border-radius:6px;background:#14181F;color:#E7EAEE;font-size:13px}
+.opt input:checked+span{background:#86AEDD;color:#0F141A;border-color:#86AEDD;font-weight:700}
+.opt input:focus-visible+span,select:focus-visible,button:focus-visible{outline:3px solid #A9BFD3;outline-offset:2px}
+button{background:#86AEDD;color:#0F141A;border:0;border-radius:6px;padding:8px 12px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer;width:100%}
+#fb{min-height:44px;border-radius:8px;padding:7px 9px;border:1px solid #3A4452;background:#1D232C;font-size:13px}
+#fb.ok{border-color:#86CFA3}
+#fb.ok b{color:#86CFA3}
+#fb.bad{border-color:#F2968D}
+#fb.bad b{color:#F2968D}
+.note{font-size:12px;color:#AEB6C2;border-top:1px dashed #3A4452;padding-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>בחירת תפקיד ומשימה</h1>
+<div class="card">
+<label for="role">תפקיד</label>
+<select id="role">
+<option value="rec">עובד קבלה</option>
+<option value="asst">סייעת</option>
+<option value="mgr">מנהל סניף</option>
+</select>
+<div class="task" id="task"></div>
+</div>
+<div class="card">
+<fieldset>
+<legend>באיזו רמה מותר לפתוח את המידע?</legend>
+<div class="opts">
+<label class="opt"><input type="radio" name="lvl" value="none"><span>אין גישה</span></label>
+<label class="opt"><input type="radio" name="lvl" value="view"><span>צפייה בלבד</span></label>
+<label class="opt"><input type="radio" name="lvl" value="edit"><span>עריכה</span></label>
+</div>
+</fieldset>
+<div style="margin-top:7px"><button id="check" type="button">בדיקת ההחלטה</button></div>
+</div>
+<div id="fb" role="status" aria-live="polite">בחרו רמה ולחצו על "בדיקת ההחלטה".</div>
+<div class="note">מידע כללי: הרחבת הרשאה מעבר לטבלה טעונה אישור בכתב של ממונה הפרטיות, לתקופה של עד 30 ימים.</div>
+</div>
+<script>
+var D={
+rec:{task:"נדרשים היסטוריה רפואית וצילומים של מטופל.",info:"היסטוריה רפואית וצילומים",ans:"none",
+ok:"עובד קבלה: אין גישה להיסטוריה רפואית ולצילומים.",
+hi:"הרמה שבחרתם גבוהה מההרשאה של עובד קבלה לסוג המידע הזה בטבלה. נסו שוב."},
+asst:{task:"הסייעת משתתפת בטיפול, ונדרשים היסטוריה רפואית וצילומים של הטיפול הזה.",info:"היסטוריה רפואית וצילומים",ans:"view",
+ok:"סייעת: צפייה בלבד בהיסטוריה רפואית ובצילומים, בטיפול שבו היא משתתפת.",
+hi:"הרמה שבחרתם גבוהה מההרשאה של סייעת בטבלה. נסו שוב.",
+lo:"הרמה שבחרתם נמוכה מההרשאה של סייעת בטבלה, בטיפול שבו היא משתתפת. נסו שוב."},
+mgr:{task:"מנהל הסניף מבררים תלונה, ונדרשת היסטוריה רפואית.",info:"היסטוריה רפואית",ans:"view",
+ok:"מנהל סניף: צפייה בלבד בהיסטוריה רפואית, לצורך בירור תלונה.",
+hi:"הרמה שבחרתם גבוהה מההרשאה של מנהל סניף בטבלה. נסו שוב.",
+lo:"הרמה שבחרתם נמוכה מההרשאה של מנהל סניף בטבלה, לצורך בירור תלונה. נסו שוב."}
+};
+var rank={none:0,view:1,edit:2};
+var role=document.getElementById("role"),task=document.getElementById("task"),fb=document.getElementById("fb");
+function setFb(cls,html){fb.className=cls;fb.innerHTML=html}
+function render(){
+var d=D[role.value];
+task.innerHTML="<b>משימה:</b> "+d.task+"<br><b>סוג המידע:</b> "+d.info;
+var r=document.getElementsByName("lvl");
+for(var i=0;i<r.length;i++)r[i].checked=false;
+setFb("","בחרו רמה ולחצו על \"בדיקת ההחלטה\".");
+}
+role.addEventListener("change",render);
+var radios=document.getElementsByName("lvl");
+for(var i=0;i<radios.length;i++)radios[i].addEventListener("change",function(){setFb("","לחצו על \"בדיקת ההחלטה\".")});
+document.getElementById("check").addEventListener("click",function(){
+var v=null;
+for(var i=0;i<radios.length;i++)if(radios[i].checked)v=radios[i].value;
+if(!v){setFb("bad","<b>לא נבחרה רמה.</b> בחרו אחת משלוש הרמות.");return}
+var d=D[role.value];
+if(v===d.ans){setFb("ok","<b>ההחלטה תואמת את ההרשאה.</b> "+d.ok)}
+else{setFb("bad","<b>ההחלטה לא תואמת את ההרשאה.</b> "+(rank[v]>rank[d.ans]?d.hi:d.lo))}
+});
+render();
+</script>
+</body>
+</html>

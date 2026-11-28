@@ -1,0 +1,185 @@
+<!doctype html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ציר זמן בחדר ההמתנה</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#FFFFFF;color:#1F2933;font-family:Arial,"Segoe UI",sans-serif;font-size:15px;line-height:1.4}
+  .wrap{max-width:100%;padding:8px}
+  h1{font-size:18px;margin:0 0 6px}
+  .card{background:#F3F6F9;border:1px solid #C5CED8;border-radius:8px;padding:8px;margin-bottom:8px}
+  .muted{color:#4B5866;font-size:13px}
+  .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
+  .clock{font-size:20px;font-weight:bold}
+  button{font:inherit;min-height:40px;padding:6px 10px;border-radius:6px;border:1px solid #1D63A0;background:#1D63A0;color:#FFFFFF;cursor:pointer}
+  button.sec{background:#FFFFFF;color:#1D63A0}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  button:focus-visible,input:focus-visible{outline:3px solid #1F2933;outline-offset:2px}
+  .pat{background:#FFFFFF;border:1px solid #C5CED8;border-radius:8px;padding:6px 8px;margin-bottom:6px}
+  .row1{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;align-items:center}
+  .name{font-weight:bold}
+  .track{position:relative;height:26px;margin:6px 8px;background:#F3F6F9;border:1px solid #C5CED8;border-radius:13px}
+  .fill{position:absolute;top:10px;height:4px;background:#1D63A0;border-radius:2px}
+  .appt{position:absolute;top:3px;width:2px;height:18px;background:#4B5866}
+  .mk{position:absolute;top:2px;width:20px;height:20px;margin-inline-start:-10px;border-radius:50%;text-align:center;font-size:13px;line-height:17px;font-weight:bold;border:2px solid}
+  .mk.ok{background:#FFFFFF;color:#1B6E3F;border-color:#1B6E3F}
+  .mk.late{background:#FFF3BF;color:#1F2933;border-color:#4B5866}
+  .mk.miss{background:#A9231A;color:#FFFFFF;border-color:#A9231A}
+  .now{position:absolute;top:-3px;width:2px;height:32px;background:#256B5C}
+  .t0{background:#FFFFFF;color:#1B6E3F;border:1px solid #1B6E3F}
+  .t1{background:#FFF3BF;color:#1F2933;border:1px solid #4B5866}
+  .t2{background:#FFFFFF;color:#A9231A;border:2px solid #A9231A;font-weight:bold}
+  .chip{padding:1px 8px;border-radius:10px;font-size:13px}
+  .meter{display:flex;gap:3px;margin-top:4px}
+  .meter span{flex:1;height:10px;border-radius:3px;background:#FFFFFF;border:1px solid #C5CED8}
+  .meter span.on0{background:#1B6E3F}.meter span.on1{background:#FFF3BF;border-color:#4B5866}.meter span.on2{background:#A9231A;border-color:#A9231A}
+  #fb{min-height:44px;border:1px solid #C5CED8;border-radius:8px;padding:8px;background:#FFFFFF;margin-bottom:8px}
+  #fb.good{border-color:#1B6E3F;color:#1B6E3F}
+  #fb.bad{border-color:#A9231A;color:#A9231A}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;color:#4B5866}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ציר זמן בחדר ההמתנה</h1>
+
+  <div class="card">
+    <div class="bar">
+      <div class="clock">השעה: <span id="clock">09:00</span></div>
+      <div>
+        <button id="adv" type="button">הזיזו את השעון 5 דקות קדימה</button>
+        <button id="reset" type="button" class="sec">התחלה מחדש</button>
+      </div>
+    </div>
+    <div style="margin-top:6px"><strong>מדד המתח בחדר: <span id="tension"></span></strong></div>
+    <div class="meter" id="meter" aria-hidden="true"><span></span><span></span><span></span></div>
+  </div>
+
+  <div id="pats"></div>
+
+  <div id="fb" role="status" aria-live="polite">הזיזו את השעון, ובכל רגע בחרו אם לעדכן מטופל.</div>
+
+  <div class="card">
+    <div><strong>מידע</strong></div>
+    <div class="muted">היעד בחדר ההמתנה: עד 15 דקות מעבר לשעת התור. בתרחיש כל המטופלים עדיין ממתינים לכניסה.</div>
+    <div class="legend" style="margin-top:4px">
+      <span>✓ עודכן בזמן</span><span>✓ עודכן באיחור (רקע צהוב)</span><span>✗ פספסתם עדכון (רקע אדום)</span>
+    </div>
+    <div id="sys" class="muted" style="margin-top:4px"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var MAX=50, STEP=5;
+  var defs=[{n:"מטופל א׳",a:0},{n:"מטופל ב׳",a:5},{n:"מטופל ג׳",a:10}];
+  var t, P;
+  var pats=document.getElementById('pats');
+  var fb=document.getElementById('fb');
+
+  function init(){
+    t=0;
+    P=defs.map(function(d){return {n:d.n,a:d.a,ev:[],handled:{},open:0};});
+    build();
+    setFb("הזיזו את השעון, ובכל רגע בחרו אם לעדכן מטופל.","");
+    render();
+  }
+  function hhmm(min){var m=540+min;var h=Math.floor(m/60),mm=m%60;return (h<10?"0":"")+h+":"+(mm<10?"0":"")+mm;}
+  function isDue(m){return m>=15 && (m-15)%10===0;}
+  function setFb(txt,cls){fb.textContent=txt;fb.className=cls||"";}
+
+  function build(){
+    pats.innerHTML="";
+    P.forEach(function(p,i){
+      var d=document.createElement('div');d.className='pat';
+      d.innerHTML='<div class="row1"><span class="name">'+p.n+' · תור ב-'+hhmm(p.a)+'</span><span class="chip" id="chip'+i+'"></span></div>'+
+        '<div class="muted" id="min'+i+'"></div>'+
+        '<div class="track" id="track'+i+'" aria-hidden="true"></div>'+
+        '<button type="button" id="up'+i+'">עדכנו את '+p.n+'</button>';
+      pats.appendChild(d);
+      document.getElementById('up'+i).addEventListener('click',function(){update(i);});
+    });
+  }
+
+  function lvl(p){return p.open>=2?2:(p.open===1?1:0);}
+  var LN=["נמוך","עולה","גבוה"];
+
+  function render(){
+    document.getElementById('clock').textContent=hhmm(t);
+    var total=0,over=[];
+    P.forEach(function(p,i){
+      var m=t-p.a;total+=p.open;
+      var L=lvl(p);
+      var chip=document.getElementById('chip'+i);
+      chip.textContent="מתח: "+LN[L];chip.className="chip t"+L;
+      document.getElementById('min'+i).textContent=m<0?"התור עוד לא הגיע":"דקות מעבר לשעת התור: "+m;
+      var tr=document.getElementById('track'+i);
+      var h='<div class="appt" style="inset-inline-start:'+(p.a/MAX*100)+'%"></div>';
+      if(m>0)h+='<div class="fill" style="inset-inline-start:'+(p.a/MAX*100)+'%;width:'+(m/MAX*100)+'%"></div>';
+      p.ev.forEach(function(e){
+        var sym=e.type==='miss'?'✗':'✓';
+        var lab=e.type==='miss'?'פספסתם עדכון':(e.type==='late'?'עודכן באיחור':'עודכן בזמן');
+        h+='<div class="mk '+e.type+'" title="'+lab+'" style="inset-inline-start:'+(e.t/MAX*100)+'%">'+sym+'</div>';
+      });
+      h+='<div class="now" style="inset-inline-start:'+(t/MAX*100)+'%"></div>';
+      tr.innerHTML=h;
+      if(m>30)over.push(p.n);
+    });
+    var tl=total>=2?2:(total===1?1:0);
+    document.getElementById('tension').textContent=LN[tl];
+    var segs=document.getElementById('meter').children;
+    for(var k=0;k<3;k++){segs[k].className=(k<=tl)?("on"+tl):"";}
+    document.getElementById('sys').textContent=over.length?
+      "המתנה של יותר מ-30 דקות: "+over.join(", ")+" — נרשמת אוטומטית במערכת התורים ומופיעה בדוח השבועי של מנהל הסניף.":"";
+    document.getElementById('adv').disabled=(t>=MAX);
+  }
+
+  function update(i){
+    var p=P[i],m=t-p.a;
+    if(m<0){setFb("התור של "+p.n+" עוד לא הגיע.","bad");return;}
+    if(isDue(m)){
+      if(p.handled[m]){setFb("כבר עדכנתם את "+p.n+" ברגע הזה.","bad");return;}
+      p.handled[m]=true;p.open=0;p.ev.push({t:t,type:'ok'});
+      setFb("עודכן בזמן: "+p.n+". המטופל יודע שלא שכחו אותו, גם כשאין חדש.","good");
+      render();return;
+    }
+    if(p.open>0){
+      p.open=0;p.ev.push({t:t,type:'late'});
+      setFb("העדכון ל"+p.n+" נרשם באיחור. המתח יורד, אבל הפספוס נשאר מסומן בציר.","good");
+      render();return;
+    }
+    setFb("זה לא הרגע לעדכן את "+p.n+". בדקו כמה דקות עברו מעבר לשעת התור, ומתי המטופל עודכן לאחרונה. אפשר לנסות שוב.","bad");
+  }
+
+  function advance(){
+    if(t>=MAX)return;
+    var missed=[];
+    P.forEach(function(p){
+      var m=t-p.a;
+      if(isDue(m)&&!p.handled[m]){
+        p.handled[m]=true;p.open++;p.ev.push({t:t,type:'miss'});missed.push(p.n);
+      }
+    });
+    t+=STEP;
+    render();
+    if(missed.length){
+      setFb("פספסתם עדכון אצל: "+missed.join(", ")+" (סימון ✗ בציר). מטופל שיושב בשקט לא בהכרח רגוע, והמתח עולה.","bad");
+    }else{
+      setFb("השעון התקדם. בחרו אם לעדכן מטופל.","");
+    }
+    if(t>=MAX){
+      var ok=0,late=0,miss=0;
+      P.forEach(function(p){p.ev.forEach(function(e){if(e.type==='ok')ok++;else if(e.type==='late')late++;else miss++;});});
+      fb.textContent+=" סוף התרחיש: עודכן בזמן "+ok+", באיחור "+late+", פספוסים "+miss+".";
+    }
+  }
+
+  document.getElementById('adv').addEventListener('click',advance);
+  document.getElementById('reset').addEventListener('click',init);
+  init();
+})();
+</script>
+</body>
+</html>
