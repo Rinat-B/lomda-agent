@@ -64,11 +64,11 @@ def item_markdown(request: dict) -> str:
                            screens=defaults.get("screens", ""))
         return _lines(suggestion, question)
     if gate in ("write_files", "save"):
-        files = "\n".join(f"- {msg('gate.write_files.file', name=n).strip()}" for n in request.get("files", []))
+        files = "\n".join(msg('gate.write_files.file', name=f"`{n}`").strip() for n in request.get("files", []))
         exists = msg("gate.write_files.exists") if request.get("exists") else ""
         return _lines(msg("gate.write_files.title"), f"`{display_folder(request['folder'])}`", files, exists)
     if gate == "browser_check":
-        files = "\n".join(f"- {msg('gate.browser_check.file', name=n).strip()}" for n in request.get("files", []))
+        files = "\n".join(msg('gate.browser_check.file', name=f"`{n}`").strip() for n in request.get("files", []))
         return _lines(msg("gate.browser_check.title"), files)
     if gate == "cost_cap":
         return _lines(msg("cost_cap.title", cap=request["cap"]),

@@ -236,7 +236,10 @@ def test_errors_are_events(api):
     _, runtime = api
     runtime.emit_line("[ERROR] Node: x - what - todo")
     runtime.emit_line("[INFO] Entering Node: write_lesson (screens 1-4)")
+    runtime.emit_line("[INFO] research: 2 searches")
     events = runtime.bus.since(0)
+    assert events[-1] == {**events[-1], "type": "info", "text": "research: 2 searches"}
+    events = events[:-1]
     assert events[-2]["type"] == "error"
     assert events[-1] == {**events[-1], "type": "node", "name": "write_lesson", "detail": "screens 1-4",
                           "label": msg("report.nodes.write_lesson")}

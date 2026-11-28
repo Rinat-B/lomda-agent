@@ -25,6 +25,13 @@ function ChatItem({ item, state, onAnswer, onBack, onPreview }) {
           {item.detail && <span className="muted" dir="ltr">({item.detail})</span>}
         </div>
       );
+    case 'info':
+      return (
+        <div className="status-line" dir="auto">
+          <span className="status-tag" dir="ltr">INFO</span>
+          <span>{item.text}</span>
+        </div>
+      );
     case 'cost_line':
       return (
         <div className="status-line cost" dir="auto">

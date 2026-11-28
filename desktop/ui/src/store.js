@@ -52,6 +52,9 @@ export function reducer(state, action) {
     case 'line':
       push({ kind: 'line', text: ev.text, style: ev.style });
       break;
+    case 'info':
+      push({ kind: 'info', text: ev.text });
+      break;
     case 'markdown':
       push({ kind: 'markdown', text: ev.text });
       break;

@@ -61,7 +61,7 @@ export async function waitForSidecar(onTry) {
 export function openEvents(onEvent, onState) {
   const source = new EventSource(`${base}/api/events?after=0`);
   const types = ['node', 'line', 'markdown', 'error', 'gate', 'gate_closed', 'cost', 'cost_line', 'lesson_saved',
-    'files', 'run_started', 'run_finished', 'profile', 'session_new', 'user'];
+    'files', 'run_started', 'run_finished', 'profile', 'session_new', 'user', 'info'];
   for (const type of types) {
     source.addEventListener(type, (e) => {
       try {

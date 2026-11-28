@@ -106,6 +106,9 @@ class Runtime:
         if stripped.startswith("[ERROR]"):
             self.bus.emit("error", text=stripped)
             return
+        if stripped.startswith("[INFO]"):  # a status line that is not a node (research counts, model switch)
+            self.bus.emit("info", text=stripped[len("[INFO]"):].strip())
+            return
         if stripped.startswith("[COST]"):
             self.bus.emit("cost_line", text=stripped, totals=self.totals())
             return
