@@ -23,6 +23,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--mcp", metavar="SERVER", help="run a built-in MCP server over stdio (internal)")
     parser.add_argument("--check-browser", action="store_true",
                         help="check that the illustration browser test can run (installed Edge)")
+    # Desktop app (docs/desktop_plan.md): the same exe serves a local HTTP API instead of the prompt.
+    parser.add_argument("--serve", action="store_true", help="run the local API for the desktop app")
+    parser.add_argument("--port", type=int, default=8765, help="port for --serve (default 8765)")
+    parser.add_argument("--fake-llm", action="store_true", help="with --serve: the test fake model, no paid calls")
     return parser.parse_args(argv)
 
 
@@ -294,6 +298,11 @@ def main(argv: list[str] | None = None) -> None:
     if args.mcp:
         # MCP server mode: stdout carries the protocol, so nothing else may run or print.
         run_server(args.mcp)
+        return
+    if args.serve:
+        from agent.api.server import serve
+
+        serve(port=args.port, fake=args.fake_llm, debug=args.debug)
         return
 
     from agent.graph import build_graph  # heavy imports, not needed in MCP server mode

@@ -59,6 +59,8 @@ try {
         --collect-data docx `
         --collect-all playwright `
         --hidden-import agent.mcp_servers.source_reader `
+        --hidden-import agent.api.server `
+        --collect-submodules uvicorn `
         (Join-Path $root "agent\cli.py")
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
     Write-Host "Built: $(Join-Path $DistPath 'agent.exe')"

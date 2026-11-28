@@ -1,0 +1,269 @@
+"""Gates in the desktop app: a LangGraph interrupt becomes a `gate` event (a card or a modal in the
+UI), and the worker thread waits for the UI's answer.
+
+ApiGates.ask_gate has the signature of agent.gates.ask_gate and replaces it in agent.cli while the
+API runs. It returns the same resume values and raises the same exceptions (GoBack, CostPause,
+GateExit), so agent.cli.run_graph handles everything after the answer exactly as in the CLI.
+"""
+
+import itertools
+import queue
+import re
+import threading
+
+from agent.gates import (CostPause, GateExit, display_folder, format_motifs, format_review, format_screens_note,
+                         format_structure, format_topic_map, format_unverified)
+from agent.messages import msg
+from agent.navigation import ALLOWED, GoBack, back_proposal, describe_proposal
+
+REVIEW_GATES = ("topics", "structure", "review")
+YESNO_GATES = ("write_files", "save", "browser_check", "cost_cap")
+ACTIONS = ("approve", "change", "ask", "back", "yes", "no", "pause", "text")
+
+
+class AskAgain(Exception):
+    """The answer does not fit the gate; the gate keeps waiting (the text says why)."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.text = text
+
+
+def gate_kind(request: dict) -> str:
+    if request.get("confirm"):
+        return "confirm"
+    gate = request.get("gate")
+    if gate in YESNO_GATES:
+        return "yesno"
+    if gate in ("type", "clarify"):
+        return gate
+    return "review"
+
+
+def _lines(*parts: str) -> str:
+    return "\n\n".join(p for p in parts if p)
+
+
+def item_markdown(request: dict) -> str:
+    """What the CLI prints for the gate's item (the card's body)."""
+    gate = request.get("gate")
+    if request.get("confirm"):
+        proposal = request["confirm"]
+        return describe_proposal(proposal) if proposal.get("kind") == "back" else msg("gate.cancel.title")
+    if gate == "type":
+        proposed = msg(f"lesson_types.{request['lesson_type']}")
+        reason = msg("gate.type.reason", reason=request["reason"]) if request.get("reason") else ""
+        return _lines(reason, _plain_question(msg("gate.type.ask", type=proposed)))
+    if gate == "clarify":
+        defaults = request.get("defaults") or {}
+        suggestion = (request.get("suggestion") or {}).get("text", "")
+        question = ""
+        if request.get("missing"):
+            parts = [msg(f"conversation.ask_{m}") for m in request["missing"]]
+            question = msg("conversation.question", parts=" ".join(parts), audience=defaults.get("audience", ""),
+                           screens=defaults.get("screens", ""))
+        return _lines(suggestion, question)
+    if gate in ("write_files", "save"):
+        files = "\n".join(f"- {msg('gate.write_files.file', name=n).strip()}" for n in request.get("files", []))
+        exists = msg("gate.write_files.exists") if request.get("exists") else ""
+        return _lines(msg("gate.write_files.title"), f"`{display_folder(request['folder'])}`", files, exists)
+    if gate == "browser_check":
+        files = "\n".join(f"- {msg('gate.browser_check.file', name=n).strip()}" for n in request.get("files", []))
+        return _lines(msg("gate.browser_check.title"), files)
+    if gate == "cost_cap":
+        return _lines(msg("cost_cap.title", cap=request["cap"]),
+                      msg("cost_cap.spent", spent=request["spent"], node=request["node"], estimate=request["estimate"]),
+                      msg("cost_cap.rest", rest=request["rest"]),
+                      msg("cost_cap.if_no_ready" if request.get("lesson_ready") else "cost_cap.if_no_pause"))
+    if gate == "structure":
+        return _lines(format_structure(request["structure"]),
+                      format_screens_note(request["screens_note"]) if request.get("screens_note") else "",
+                      format_unverified(request["unverified"]) if request.get("unverified") else "",
+                      format_motifs(request["motifs"]) if request.get("motifs") else "")
+    if gate == "review":
+        return format_review(request["summary"])
+    return format_topic_map(request.get("topic_map") or request.get("topics") or [])
+
+
+_CLI_HINT = re.compile(r"\s*\[[^\]]*\]\s*:?\s*$|\s*:\s*$")
+
+
+def _plain_question(prompt: str) -> str:
+    """A CLI prompt without its keyboard hint ("[Y/N]: "): the UI has buttons."""
+    return _CLI_HINT.sub("", prompt).strip()
+
+
+def question_text(request: dict) -> str:
+    """The CLI's prompt for this gate (shown under the card), without the keyboard hint."""
+    return _plain_question(_cli_prompt(request))
+
+
+def _cli_prompt(request: dict) -> str:
+    gate = request.get("gate")
+    if request.get("confirm"):
+        return msg(f"gate.{request['confirm']['kind']}.ask")
+    if gate == "type":
+        return msg("gate.type.ask", type=msg(f"lesson_types.{request['lesson_type']}"))
+    if gate == "clarify":
+        return msg("conversation.ask")
+    if gate == "save":
+        return msg("gate.write_files.ask")
+    if gate == "browser_check":
+        return msg("gate.browser_check.ask", count=len(request.get("files", [])))
+    if gate == "cost_cap":
+        return msg("cost_cap.ask")
+    return msg(f"gate.{gate}.ask")
+
+
+class ApiGates:
+    """The pending gate and its answer queue. One gate waits at a time (one run at a time)."""
+
+    def __init__(self, runtime):
+        self.runtime = runtime
+        self._ids = itertools.count(1)
+        self._lock = threading.Lock()
+        self.pending: dict | None = None
+        self._request: dict | None = None
+        self._answers: queue.Queue | None = None
+
+    # ---- the worker side ------------------------------------------------------------------------
+    def ask_gate(self, request: dict, *_args, **_kwargs) -> dict:
+        bus = self.runtime.bus
+        gate = self._gate_event(request)
+        answers: queue.Queue = queue.Queue()
+        with self._lock:
+            self.pending, self._request, self._answers = gate, request, answers
+        bus.emit("gate", gate=gate)
+        try:
+            while True:
+                answer = answers.get()
+                try:
+                    return self.resolve(request, answer)
+                except AskAgain as again:
+                    bus.emit("line", text=again.text, style="warning", gate_id=gate["id"])
+        finally:
+            with self._lock:
+                self.pending, self._request, self._answers = None, None, None
+            bus.emit("gate_closed", gate_id=gate["id"])
+
+    def _gate_event(self, request: dict) -> dict:
+        gate_name = request.get("gate") or ""
+        kind = gate_kind(request)
+        event = {
+            "id": next(self._ids),
+            "gate": gate_name,
+            "kind": kind,
+            "title": msg(f"desktop.gate.titles.{'confirm' if kind == 'confirm' else gate_name}")
+            if gate_name or kind == "confirm" else "",
+            "markdown": item_markdown(request),
+            "answer": request.get("answer") or "",
+            "question": question_text(request),
+            "back_targets": list(ALLOWED.get(gate_name, ())) if kind == "review" else [],
+            "unverified": request.get("unverified") or [],
+            "motifs": [{"description": m.get("description", ""), "icons": m.get("icons") or []}
+                       for m in request.get("motifs") or []],
+            "lesson_ready": bool(request.get("lesson_ready")),
+            "preview_url": None,
+        }
+        if kind == "review" and gate_name == "review" and request.get("lesson"):
+            event["preview_url"] = self.runtime.export_preview(request["lesson"], request.get("illustrations"))
+        if kind == "review" and gate_name == "structure" and request.get("motifs"):
+            event["preview_url"] = self.runtime.motif_preview(request["motifs"], request.get("palette") or {})
+        return event
+
+    # ---- the request side ---------------------------------------------------------------------
+    def answer(self, gate_id: int | None, answer: dict) -> bool:
+        """Hand the UI's answer to the waiting gate. False if no gate (or another gate) waits."""
+        with self._lock:
+            if self.pending is None or self._answers is None:
+                return False
+            if gate_id is not None and gate_id != self.pending["id"]:
+                return False
+            self._answers.put(answer)
+            return True
+
+    def back_text(self, target: str, change: str = "") -> str | None:
+        """The proposal the UI confirms before going back (what runs again, about how many calls)."""
+        with self._lock:
+            pending = self.pending
+        if pending is None or target not in pending["back_targets"]:
+            return None
+        session = self.runtime.session
+        return describe_proposal(back_proposal(target, change, session.usage[session.run_start:]))
+
+    # ---- mapping an answer to a resume value -----------------------------------------------------
+    @staticmethod
+    def resolve(request: dict, answer: dict) -> dict:
+        action = answer.get("action")
+        text = (answer.get("text") or "").strip()
+        if action not in ACTIONS:
+            raise AskAgain(msg("desktop.errors.bad_action"))
+        if action == "pause":
+            raise GateExit
+        kind = gate_kind(request)
+        gate = request.get("gate")
+        if action == "text":  # a chat message while the gate waits: the gate's free text
+            if kind in ("yesno", "confirm"):
+                raise AskAgain(msg("desktop.errors.yes_or_no"))
+            if not text:
+                raise AskAgain(msg("desktop.errors.empty_text"))
+            return {"text": text}
+        if kind == "confirm":
+            if action not in ("yes", "approve", "no", "change"):
+                raise AskAgain(msg("desktop.errors.yes_or_no"))
+            if action in ("no", "change"):
+                return {"declined": True}
+            proposal = request["confirm"]
+            if proposal.get("kind") == "back":
+                raise GoBack(proposal["target"], proposal.get("change") or "")
+            return {"cancelled": True}
+        if kind == "yesno":
+            if action not in ("yes", "approve", "no", "change"):
+                raise AskAgain(msg("desktop.errors.yes_or_no"))
+            yes = action in ("yes", "approve")
+            if gate == "cost_cap" and not yes and not request.get("lesson_ready"):
+                raise CostPause
+            return {"confirm": yes}
+        if kind == "type":
+            if action in ("approve", "yes"):
+                return {"confirm": True}
+            if action in ("change", "no") and not text:
+                return {"confirm": False}
+            if text:
+                return {"text": text}
+            raise AskAgain(msg("desktop.errors.empty_text"))
+        if kind == "clarify":
+            if action in ("approve", "yes") and not text:
+                return {"accept": True}
+            if text:
+                return {"text": text}
+            raise AskAgain(msg("desktop.errors.empty_text"))
+        # the review gates: topics, structure, review
+        if action in ("approve", "yes"):
+            reply: dict = {"approved": True, "feedback": text}
+            if request.get("unverified") and not request.get("answer"):
+                known = {f["id"] for f in request["unverified"]}
+                reply["accepted_facts"] = [f for f in answer.get("accepted_facts") or [] if f in known]
+            if request.get("motifs"):
+                choice = answer.get("motif_choice")
+                ok = isinstance(choice, int) and 0 <= choice < len(request["motifs"])
+                reply["motif_choice"] = choice if ok else 0
+            return reply
+        if action in ("change", "no"):
+            if not text:
+                raise AskAgain(msg(f"gate.{gate}.ask_feedback").strip())
+            from agent.console import say
+
+            say(msg(f"gate.{gate}.revising"))
+            return {"approved": False, "feedback": text}
+        if action == "ask":
+            if not text:
+                raise AskAgain(msg("desktop.errors.empty_text"))
+            return {"text": text}
+        if action == "back":
+            target = answer.get("target")
+            if target not in ALLOWED.get(gate, ()):
+                raise AskAgain(msg("gate.back.none"))
+            raise GoBack(target, text)
+        raise AskAgain(msg("desktop.errors.bad_action"))
+
