@@ -349,9 +349,11 @@ class FakeModel:
             request = user.split("User request:", 1)[-1]
             screens = _re.search(r"(\d+) מסכים", request)
             audience = "נהגים חדשים" if "נהגים חדשים" in request else None
+            files_line = user.split("Files: ", 1)[-1].splitlines()[0]
+            kinds = {f.strip(): ("compliance" if "policy" in f else "training") for f in files_line.split(",")}
             return make_result(text=json.dumps({"type": self.lesson_type, "reason": "סיבה מזויפת",
                                                 "requirements": {"screens": int(screens.group(1)) if screens else None,
-                                                                 "audience": audience}}, ensure_ascii=False))
+                                                                 "audience": audience}, "files": kinds}, ensure_ascii=False))
         if kind == "plan_structure":
             return make_result(text=structure_json_reply(first_user, extra=revising))
         if kind == "classify":

@@ -383,16 +383,31 @@ def ask_clarify_gate(request: dict, ask: Callable[[str], str], say: Callable[...
     """One question at the start: what is missing, with the defaults (Enter or Y accepts them), and the
     agent's suggestion when the material is thin. /add works here too."""
     defaults = request["defaults"]
+    files_choice = None
+    if request.get("files_question"):
+        q = request["files_question"]
+        listing = ", ".join(f"{f} ({msg('lesson_types.' + k)})" for f, k in q["files"].items())
+        say(msg("conversation.files_question", files=listing, separate=", ".join(q["separate"])), style="yellow")
+        for _ in range(3):
+            answer = _read(ask, msg("conversation.files_ask")).strip()
+            if answer in ("", "1", "2"):
+                files_choice = answer or "2"
+                break
+            say(msg("conversation.files_again"), style="yellow")
+        else:
+            files_choice = "2"
     if request.get("suggestion"):
         say(request["suggestion"]["text"], style="yellow")
+    if not request.get("missing") and not request.get("suggestion"):
+        return {"accept": True, "files_choice": files_choice}
     if request.get("missing"):
         parts = [msg(f"conversation.ask_{m}") for m in request["missing"]]
         say(msg("conversation.question", parts=" ".join(parts), audience=defaults["audience"], screens=defaults["screens"]))
     text = _read(ask, msg("conversation.ask")).strip()
     decision = parse_decision(text)
     if not text or (decision is not None and decision.explicit and decision.approved and not decision.feedback):
-        return {"accept": True}
-    return {"text": text}
+        return {"accept": True, "files_choice": files_choice}
+    return {"text": text, "files_choice": files_choice}
 
 
 def ask_gate(request: dict, ask: Callable[[str], str], show: Callable[[str], None],

@@ -142,7 +142,9 @@ CLASSIFY_TYPE_PROMPT = (
     'Reply with only a JSON object: {"type": "training" or "compliance", "reason": "<one short Hebrew '
     'sentence: why this type, from the material>", "requirements": {"screens": <number or null>, '
     '"audience": "<Hebrew or null>", "emphasis": "<Hebrew or null>", "style": "<Hebrew or null>"}, '
-    '"audience_in_source": "<Hebrew or null>"}' + SOURCE_DATA_RULE
+    '"audience_in_source": "<Hebrew or null>", "files": {"<file name>": "training" or "compliance"}}. '
+    '"files" gives the kind of EACH file on its own (a training deck, a mandatory procedure or policy).'
+    + SOURCE_DATA_RULE
 )
 
 PLAN_ATTEMPTS = 3
@@ -256,6 +258,8 @@ class AgentState(TypedDict, total=False):
     previous_lesson: dict | None  # the state of the lesson saved earlier in this conversation (for an edit)
     edit_of: str | None  # the saved lesson this run edits (its index.html)
     context_reasons: str | None  # the last lesson run's recorded reasons, for a "why" question outside a gate
+    file_kinds: dict | None  # file name -> training | compliance (classify_type), to ask before mixing kinds
+    source_files: list[str] | None  # the files this lesson is built from (None = all); the owner's choice
 
 
 def _configurable(config: RunnableConfig | None) -> dict:
@@ -355,6 +359,31 @@ def _after_cost_stop(node: str, state: AgentState, config: RunnableConfig) -> di
     if node == "fix_screens":
         return {"feedback": None, "fixed_screens": [], "fixed_illustrations": [], "owner_request": None}
     return {}
+
+
+_SCOPED: dict = {}
+
+
+def scoped(fn: Callable[[AgentState, RunnableConfig], dict]):
+    """When the owner chose to build from some of the files (source_files), the node sees an index of
+    those files only, so a training deck and a procedure are never mixed silently."""
+    def run(state: AgentState, config: RunnableConfig) -> dict:
+        files = state.get("source_files")
+        index = _configurable(config).get("index")
+        if not files or index is None:
+            return fn(state, config)
+        key = (id(index), len(index), tuple(files))
+        if key not in _SCOPED:
+            sub = ChunkIndex()
+            sub.rebuild([c for c in index.chunks if c["locator"].get("file") in files or c["locator"].get("url")])
+            _SCOPED.clear()
+            _SCOPED[key] = sub
+        configurable = {**_configurable(config), "index": _SCOPED[key]}
+        return fn(state, {**(config or {}), "configurable": configurable})
+
+    run.__name__ = getattr(fn, "__name__", "node")
+    run.__doc__ = fn.__doc__
+    return run
 
 
 def cost_guarded(node: str, fn: Callable[[AgentState, RunnableConfig], dict]):
@@ -586,8 +615,10 @@ def classify_type(state: AgentState, config: RunnableConfig) -> dict:
                 reasons["type"] = str(data["reason"]).strip()
             requirements = merge(state.get("requirements"), parse_requirements(data))
             _say_opening(requirements, proposed, len(units))
+            kinds = {str(k): str(v).strip().lower() for k, v in (data.get("files") or {}).items()
+                     if str(v).strip().lower() in LESSON_TYPES and str(k) in files} if isinstance(data.get("files"), dict) else {}
             return {"lesson_type": proposed, "lesson_started": time.time(), "reasons": reasons,
-                    "requirements": requirements,
+                    "requirements": requirements, "file_kinds": kinds or None,
                     "audience_in_source": str(data.get("audience_in_source") or "").strip() or None}
         messages += [AIMessage(result.text), HumanMessage('Reply with only {"type": "training" or "compliance", "reason": "..."}.')]
     return {"lesson_type": TRAINING, "lesson_started": time.time()}  # unclear: propose training; the user confirms
@@ -625,12 +656,22 @@ def clarify(state: AgentState, config: RunnableConfig) -> dict:
     lesson_type = _lesson_type(state)
     need = missing(state.get("requirements"), state.get("audience_in_source"))
     suggestion = thin_suggestion(lesson_type, material_chars(chunks)) if is_thin(chunks) else None
-    if not need and not suggestion:
+    kinds = state.get("file_kinds") or {}
+    mixed = len(kinds) > 1 and len(set(kinds.values())) > 1
+    same_kind = sorted(f for f, k in kinds.items() if k == lesson_type)
+    if not need and not suggestion and not mixed:
         return {"clarified": True}
     defaults = {"audience": state.get("audience_in_source") or msg("conversation.default_audience"),
                 "screens": default_screens(units)}
+    files_question = {"files": kinds, "separate": same_kind} if mixed else None
     reply = interrupt({"gate": "clarify", "missing": need, "defaults": defaults, "lesson_type": lesson_type,
-                       "suggestion": suggestion})
+                       "suggestion": suggestion, "files_question": files_question})
+    source_files = None
+    if files_question:  # never mix a training deck and a mandatory procedure silently
+        together = isinstance(reply, dict) and reply.get("files_choice") == "1"
+        source_files = None if together else same_kind
+        say(msg("conversation.files_together" if together else "conversation.files_separate",
+                files=", ".join(same_kind), others=", ".join(sorted(set(kinds) - set(same_kind)))))
     text = (reply.get("text") or "").strip() if isinstance(reply, dict) else str(reply or "").strip()
     extracted = _clarify_answer(text, config) if text else {}
     requirements = dict(state.get("requirements") or {})
@@ -647,7 +688,12 @@ def clarify(state: AgentState, config: RunnableConfig) -> dict:
         suggestions.append({**suggestion, "answer": msg("conversation.thin.accepted" if wide else "conversation.thin.kept")})
     say(msg("conversation.clarified", audience=requirements.get("audience") or "-",
             screens=requirements.get("screens") or msg("conversation.about", n=requirements.get("screens_about") or "-")))
-    return {"requirements": requirements, "clarified": True, "suggestions": suggestions, "research_wide": wide}
+    if files_question and source_files:
+        suggestions.append({"when": "start", "text": msg("conversation.files_suggestion",
+                                                        others=", ".join(sorted(set(kinds) - set(source_files)))),
+                            "reason": msg("conversation.files_reason"), "answer": msg("conversation.files_answer_separate")})
+    return {"requirements": requirements, "clarified": True, "suggestions": suggestions, "research_wide": wide,
+            "source_files": source_files}
 
 
 def _clarify_answer(text: str, config: RunnableConfig) -> dict:

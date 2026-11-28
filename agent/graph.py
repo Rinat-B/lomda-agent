@@ -40,6 +40,7 @@ from agent.nodes import (
     clarify,
     classify_type,
     cost_guarded,
+    scoped,
     edit_lesson,
     evaluator,
     fix_screens,
@@ -74,19 +75,19 @@ def build_graph(checkpointer=None):
     graph.add_node("edit_lesson", edit_lesson)
     graph.add_node("gate_type", gate_type)
     graph.add_node("clarify", clarify)
-    graph.add_node("research", cost_guarded("research", research))
-    graph.add_node("topic_map", cost_guarded("topic_map", topic_map))
-    graph.add_node("gate_topics", gate_topics)
-    graph.add_node("plan_structure", cost_guarded("plan_structure", plan_structure))
-    graph.add_node("gate_structure", gate_structure)
-    graph.add_node("write_lesson", cost_guarded("write_lesson", write_lesson))
-    graph.add_node("build_illustrations", cost_guarded("build_illustrations", build_illustrations))
-    graph.add_node("browser_check", browser_check)
-    graph.add_node("assemble_lesson", assemble_lesson_node)
-    graph.add_node("evaluator", cost_guarded("evaluator", evaluator))
-    graph.add_node("fix_screens", cost_guarded("fix_screens", fix_screens))
-    graph.add_node("gate_review", gate_review)
-    graph.add_node("write_files", write_files)
+    graph.add_node("research", scoped(cost_guarded("research", research)))
+    graph.add_node("topic_map", scoped(cost_guarded("topic_map", topic_map)))
+    graph.add_node("gate_topics", scoped(gate_topics))
+    graph.add_node("plan_structure", scoped(cost_guarded("plan_structure", plan_structure)))
+    graph.add_node("gate_structure", scoped(gate_structure))
+    graph.add_node("write_lesson", scoped(cost_guarded("write_lesson", write_lesson)))
+    graph.add_node("build_illustrations", scoped(cost_guarded("build_illustrations", build_illustrations)))
+    graph.add_node("browser_check", scoped(browser_check))
+    graph.add_node("assemble_lesson", scoped(assemble_lesson_node))
+    graph.add_node("evaluator", scoped(cost_guarded("evaluator", evaluator)))
+    graph.add_node("fix_screens", scoped(cost_guarded("fix_screens", fix_screens)))
+    graph.add_node("gate_review", scoped(gate_review))
+    graph.add_node("write_files", scoped(write_files))
 
     graph.add_edge(START, "scope_check")
     graph.add_conditional_edges(

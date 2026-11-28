@@ -70,6 +70,8 @@ FRESH_RUN = {
     "previous_lesson": None,
     "edit_of": None,
     "context_reasons": None,
+    "file_kinds": None,
+    "source_files": None,
     "cost_cap": None,
     "cost_stop": None,
     "fixed_illustrations": None,
