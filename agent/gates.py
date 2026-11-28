@@ -44,6 +44,10 @@ def parse_decision(text: str) -> GateDecision | None:
     reject = {w.lower() for w in msg_list("gate.answers.reject")}
     match = _FIRST_WORD.match(text)
     first, rest = (match.group(1), match.group(2).strip()) if match else (text, "")
+    if rest and first.lower() in {w.lower() for w in msg_list("gate.answers.words_alone")}:
+        # Hebrew "yes"/"no" begin many sentences ("לא משנה, נוותר", "לא בטוחה"): with more text the
+        # model reads the whole reply; only Y/N (and their keyboard letters) take a comment directly
+        return GateDecision(approved=False, feedback=text, explicit=False)
     if first.lower() in approve:
         return GateDecision(approved=True, feedback=rest)
     if first.lower() in reject:

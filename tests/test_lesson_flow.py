@@ -42,7 +42,7 @@ def test_approve_answers(text):
 
 @pytest.mark.parametrize(
     "text, feedback",
-    [("N add tires", "add tires"), ("n: add tires", "add tires"), (f"{LO} add tires", "add tires"),
+    [("N add tires", "add tires"), ("n: add tires", "add tires"), (LO, ""),
      (f"{MEM} add tires", "add tires"), ("N", ""), (MEM, "")],
 )
 def test_change_answers(text, feedback):
@@ -50,7 +50,7 @@ def test_change_answers(text, feedback):
     assert decision.approved is False and decision.feedback == feedback
 
 
-@pytest.mark.parametrize("text", ["please add a topic on tires", f"{MA} about tires?"])
+@pytest.mark.parametrize("text", ["please add a topic on tires", f"{MA} about tires?", f"{LO} add tires"])
 def test_free_text_is_a_change_request(text):
     decision = parse_decision(text)
     assert decision.approved is False and decision.feedback == text
@@ -174,6 +174,7 @@ EMPTY_LOGIC_TABLE = ('{"source_rules": [], "decisions": [], "numbers": [], "choi
 # Hebrew phrases the fake classifier understands (the real one is a small model; see
 # evals/conversation_eval.py for its accuracy). Anything else is a change request.
 FAKE_INTENTS = [
+    ("לא משנה, נוותר", {"decision": "CANCEL", "sure": False, "alternative": "APPROVE"}),
     ("איפה אנחנו", {"decision": "STATUS"}),
     ("עזוב", {"decision": "CANCEL"}),
     ("תוריד את הנושא השלישי", {"decision": "BACK", "target": "topics", "change": "remove the third topic"}),

@@ -32,12 +32,26 @@ def configure_stdio() -> None:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+ENV_SEARCHED: list[Path] = []  # where load_env looked, in order (said when the key is missing)
+ENV_LOADED: list[Path] = []
+
+
+def env_candidates() -> list[Path]:
+    """.env in the current folder first, then next to agent.exe (or the project root from source)."""
+    here = Path.cwd() / ".env"
+    beside = (Path(sys.executable).resolve().parent if is_frozen() else Path(__file__).resolve().parent.parent) / ".env"
+    return list(dict.fromkeys([here.resolve(), beside.resolve()]))
+
+
 def load_env() -> None:
-    """Load .env next to the executable when frozen, otherwise from the current directory."""
-    if is_frozen():
-        load_dotenv(Path(sys.executable).resolve().parent / ".env")
-    else:
-        load_dotenv()
+    """Load every .env found among env_candidates(); a value set earlier (the current folder) wins."""
+    ENV_SEARCHED.clear()
+    ENV_LOADED.clear()
+    for path in env_candidates():
+        ENV_SEARCHED.append(path)
+        if path.is_file():
+            load_dotenv(path)
+            ENV_LOADED.append(path)
 
 
 def _windows_clipboard_text() -> str:
@@ -114,6 +128,9 @@ def ensure_openrouter_key() -> bool:
     """
     if os.getenv("OPENROUTER_API_KEY"):
         return True
+    if ENV_SEARCHED:  # say where .env was looked for, so a misplaced file is easy to find
+        found = ", ".join(str(p) for p in ENV_LOADED) or msg("cli.env_none_found")
+        say(msg("cli.env_searched", paths=" ; ".join(str(p) for p in ENV_SEARCHED), found=found), style="yellow")
     for _ in range(MAX_KEY_ATTEMPTS):
         try:
             key = read_secret(visual_prompt(msg("cli.ask_api_key"))).strip()

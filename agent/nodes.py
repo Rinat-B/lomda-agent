@@ -697,7 +697,7 @@ def gate_type(state: AgentState, config: RunnableConfig) -> dict:
             return {"pending": None, "gate_answer": msg("gate.cancel.declined") + "\n\n" + still_here("type")}
     if isinstance(reply, dict) and "text" in reply:  # free text: a question, status, cancel, or a type
         decision, _ = classify_gate_reply(reply["text"], "type", _gate_item_text("type", state), config)
-        if decision in ("question", "status", "cancel", "back_none") or decision.startswith("back:"):
+        if decision in ("question", "status", "cancel", "back_none") or decision.startswith(("back:", "unsure:")):
             update = _gate_text("type", state, config, reply["text"]) if decision != "back_none" else {
                 "gate_answer": msg("gate.back.none") + "\n\n" + still_here("type")}
             return {k: v for k, v in update.items() if k in ("gate_answer", "pending")}
@@ -901,10 +901,14 @@ GATE_CLASSIFY_PROMPT = (
     "lesson) is BACK with that stage as target and the change.\n"
     "STATUS - asks where the work stands, what is done or left, how long, how much it cost so far.\n"
     "CANCEL - wants to stop or drop the lesson work now.\n"
+    "sure: false when the reply could reasonably mean two of these (for example 'never mind, let's "
+    "drop it' may be giving up the lesson or giving up the change and approving); then also give "
+    "alternative, the second meaning.\n"
     "Reply with only a JSON object: "
     '{{"decision": "APPROVE" | "CHANGE" | "QUESTION" | "BACK" | "STATUS" | "CANCEL", '
     '"target": "<for BACK: topics or structure; otherwise empty>", "change": "<for CHANGE or BACK: '
-    'what to change, in the reviewer\'s own language; otherwise empty>"}}'
+    'what to change, in the reviewer\'s own language; otherwise empty>", "sure": true or false, '
+    '"alternative": "<when not sure: the other decision; otherwise empty>"}}'
 )
 BACK_TARGETS = {"topics": "topics = the topic map (gate 1)", "structure": "structure = the lesson structure (gate 2)"}
 GATE_DECISIONS = ("APPROVE", "CHANGE", "QUESTION", "BACK", "STATUS", "CANCEL")
@@ -1029,6 +1033,10 @@ def classify_gate_reply(text: str, gate: str, item_text: str, config: RunnableCo
         except json.JSONDecodeError:
             data = {}
         decision = str(data.get("decision", "")).strip().upper()
+        alternative = str(data.get("alternative") or "").strip().upper()
+        unsure = data.get("sure") is False or str(data.get("sure")).strip().lower() == "false"
+        if decision in GATE_DECISIONS and unsure and alternative in GATE_DECISIONS and alternative != decision:
+            return f"unsure:{decision.lower()}:{alternative.lower()}", ""  # the gate asks, never guesses
         if decision in GATE_DECISIONS:
             change = str(data.get("change") or "").strip()
             if decision == "BACK":
@@ -1142,6 +1150,10 @@ def _gate_text(gate: str, state: AgentState, config: RunnableConfig, text: str) 
         return {**stay, "gate_answer": answer + "\n\n" + still_here(gate)}
     if decision == "back_none":
         return {**stay, "gate_answer": msg("gate.back.none") + "\n\n" + still_here(gate)}
+    if decision.startswith("unsure:"):
+        _, first, second = decision.split(":")
+        return {**stay, "gate_answer": msg("gate.unsure", first=msg(f"gate.intent.{first}"),
+                                           second=msg(f"gate.intent.{second}")) + "\n\n" + still_here(gate)}
     if decision == "status":
         return {**stay, "gate_answer": status_text(state, gate, records) + "\n\n" + still_here(gate)}
     if decision == "cancel":
@@ -1601,7 +1613,7 @@ def checkers_must_be_independent() -> bool:
     checker_independence); a check with no other family available is recorded as failed."""
     from agent.llm import active_profile, load_config
 
-    return active_profile() in (load_config().get("checker_independence") or ["free"])
+    return active_profile() in (load_config().get("checker_independence") or [])
 
 
 def match_key_points(points: list[dict], lesson: dict, config: RunnableConfig | None,

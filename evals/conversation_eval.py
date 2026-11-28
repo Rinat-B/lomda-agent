@@ -37,7 +37,7 @@ def classify_all(cases: dict) -> list[dict]:
         for wait in (*RETRY_WAITS, None):
             try:
                 decision, change = classify_gate_reply(case["text"], case["gate"], cases["items"][case["gate"]], None)
-                got = decision
+                got = "unsure" if decision.startswith("unsure:") else decision
                 break
             except Exception as e:  # noqa: BLE001 - wait and try again, then record
                 error = f"{type(e).__name__}: {str(e)[:120]}"

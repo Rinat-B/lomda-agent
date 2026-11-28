@@ -406,9 +406,13 @@ class CommandHandler:
             return TurnResult()
         from agent.persistence import paused_conversations
 
+        from agent.persistence import db_path
+
         paused = paused_conversations(self.graph, self.store)
         if not paused:
             self.out(msg("resume.none"))
+            self.out(msg("resume.where"))
+            self.out_path(str(db_path()))
             return TurnResult()
         self.out(msg("resume.header", count=len(paused)))
         for i, p in enumerate(paused, 1):

@@ -192,3 +192,22 @@ def test_find_gate_snapshot_returns_none_without_a_visit():
             return iter(())
 
     assert find_gate_snapshot(G(), {}, "gate_topics") is None
+
+
+def test_an_unclear_reply_is_asked_about_not_guessed(setup, output):
+    session, model, graph = setup
+    cli.run_question("build", session, graph, ask_fn=script({"review": ["לא משנה, נוותר", "Y"]}))
+    asked = [a for a in gate_answers(graph, session) if msg("gate.intent.cancel") in a]
+    assert asked and msg("gate.intent.approve") in asked[0]
+    assert values(graph, session)["lesson"]  # nothing cancelled or approved by a guess; Y then approved
+
+
+def test_hebrew_yes_or_no_with_more_text_goes_to_the_classifier():
+    from agent.gates import parse_decision
+
+    assert parse_decision("לא").explicit and not parse_decision("לא").approved
+    assert parse_decision("כן").explicit and parse_decision("כן").approved
+    assert not parse_decision("לא משנה, נוותר").explicit
+    assert not parse_decision("כן, אבל תקצר את מסך 2").explicit
+    n = parse_decision("N תקצר את מסך 2")
+    assert n.explicit and n.feedback == "תקצר את מסך 2"  # Y/N still take a comment directly

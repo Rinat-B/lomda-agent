@@ -194,6 +194,18 @@ def test_checkers_of_another_family_and_the_same_family_fallback(monkeypatch, ou
     assert used[0] == ["google/c1:free", "nvidia/c2:free"] and "same_family" not in review
 
 
+def test_free_runs_on_the_same_family_and_marks_it_less_independent(monkeypatch, output):
+    import agent.llm as llm
+
+    monkeypatch.setattr(llm, "load_models", lambda role="writer": ["nvidia/c2:free"])
+    monkeypatch.setattr(nodes, "call_llm", lambda messages, **kw: make_result(model=kw["models"][0]))
+    review: dict = {}
+    call = nodes._checker_call({}, {"writer_models": ["nvidia/w1:free"]}, review)
+    assert not nodes.checkers_must_be_independent()  # no profile requires it now
+    assert call([], timeout=10).model == "nvidia/c2:free" and review["same_family"] == ["nvidia"]
+    assert "פחות עצמאית" in msg("report.same_family", families="nvidia")
+
+
 def test_in_free_a_checker_never_runs_on_the_writers_family(monkeypatch, output):
     import pytest as _pytest
 

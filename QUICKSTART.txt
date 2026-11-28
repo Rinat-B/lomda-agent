@@ -17,7 +17,9 @@ Lomda Builder Agent - Quick start / התחלה מהירה
    - צריך מפתח OpenRouter (https://openrouter.ai/keys).
    - מעתיקים את .env.example לקובץ בשם .env באותה תיקייה של agent.exe,
      וכותבים בו: OPENROUTER_API_KEY=המפתח שלכם
-   - אם אין קובץ .env, הסוכן יבקש את המפתח בהפעלה, בקלט מוסתר.
+   - הסוכן מחפש .env קודם בתיקייה שממנה הפעלתם אותו, ואחר כך ליד agent.exe.
+     אם המפתח לא נמצא, הוא כותב איפה חיפש, ומבקש את המפתח בקלט מוסתר.
+   - השיחות והלומדות נשמרות ליד agent.exe: data\checkpoints.sqlite (ל-/resume) ו-output\.
    - לא משתפים את קובץ ה-.env ולא מעלים אותו לשום מקום.
 
 3. הפעלה
@@ -53,7 +55,10 @@ English
    - You need an OpenRouter API key (https://openrouter.ai/keys).
    - Copy .env.example to a file named .env in the same folder as agent.exe and set:
      OPENROUTER_API_KEY=your key
-   - Without a .env file the agent asks for the key at startup, in a hidden prompt.
+   - The agent looks for .env in the folder you start it from, then next to agent.exe. If the key
+     is not found it says where it looked and asks for the key in a hidden prompt.
+   - Conversations and lessons are saved next to agent.exe: data\checkpoints.sqlite (for /resume)
+     and output\.
    - Never share or upload your .env file.
 
 3. Run
