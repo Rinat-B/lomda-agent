@@ -210,6 +210,8 @@ def prompt_kind(system: str) -> str:
         return "single_answer"
     if system.startswith("You review a Hebrew e-learning lesson"):
         return "check"
+    if system.startswith("You check which key points"):
+        return "coverage"
     if system.startswith("You list the key points"):
         return "key_points"
     if system.startswith("You build one interactive illustration"):
@@ -361,6 +363,8 @@ class FakeModel:
             return make_result(text=topics_json(4, extra_name="TIRES" if revising else None))
         if kind == "write":
             return make_result(text=writer_reply(system, first_user))
+        if kind == "coverage":  # the fake lesson teaches nothing in other words
+            return make_result(text='{"points": []}')
         if kind in ("check", "single_answer", "key_points"):
             return make_result(text=checker_reply(kind, first_user))
         if kind in ("illustration", "illustration_fix", "illustration_logic_fix"):

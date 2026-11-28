@@ -109,6 +109,31 @@ def web_lines(state: dict, lesson: dict) -> list[str]:
     return lines
 
 
+def not_rechecked(state: dict) -> bool:
+    """The run ended without checking its last fixes again (the cost cap or the call budget)."""
+    return bool(state.get("cost_stop") or (state.get("review") or {}).get("budget_stop"))
+
+
+# A quoted text this long (letters and digits) that is no longer in the lesson counts as gone; the
+# quotes of language findings are short ("את תיק של שכנו"), so this is lower than a proof quote.
+MIN_GONE_QUOTE = 6
+
+
+def maybe_fixed(open_findings: list[dict], lesson: dict) -> list[dict]:
+    """Open findings whose quoted text is no longer in the lesson: a fix probably removed it, but no
+    checker looked again. Found in code (letters and digits only, so spacing and punctuation do not
+    matter); a finding without a usable quote stays open."""
+    from agent.evaluation import normalize_quote, screen_text
+
+    text = normalize_quote(lesson.get("title", "") + " " + " ".join(screen_text(s) for s in lesson["screens"]))
+    out = []
+    for f in open_findings:
+        quote = normalize_quote(quote_text(f.get("evidence", "")))
+        if len(quote) >= MIN_GONE_QUOTE and quote not in text:
+            out.append(f)
+    return out
+
+
 def build_report(state: dict, usage: list, source_label, elapsed_minutes: int | None = None) -> str:
     """The report text. `usage` is a list of UsageRecord; `source_label(locator)` names a source."""
     lesson = state["lesson"]
@@ -116,6 +141,8 @@ def build_report(state: dict, usage: list, source_label, elapsed_minutes: int | 
     review = state.get("review") or {}
     open_ = [f for f in findings if f["status"] == "open"]
     fixed = [f for f in findings if f["status"] == "fixed"]
+    unverified = maybe_fixed(open_, lesson) if not_rechecked(state) else []
+    open_ = [f for f in open_ if not any(f is u for u in unverified)]
     files = list(dict.fromkeys(loc["file"] for s in lesson["screens"] for b in s["blocks"]
                                for loc in b.get("sources", [])))
     lines = [
@@ -128,8 +155,8 @@ def build_report(state: dict, usage: list, source_label, elapsed_minutes: int | 
     stop = state.get("cost_stop")
     if stop:  # said at the top: the owner must know the lesson was not fully checked and fixed
         lines += [msg("report.cost_stop", node=stop["node"], spent=stop["spent"], cap=stop["cap"],
-                      open=len(open_)), ""]
-    cov = coverage_summary(state.get("key_points"), lesson)
+                      open=len(open_)) + (" " + msg("report.cost_stop_maybe", count=len(unverified)) if unverified else ""), ""]
+    cov = coverage_summary(state.get("key_points"), lesson, state.get("coverage_matches"))
     lines += [msg("report.coverage_title"), ""]
     if cov:
         lines.append(msg("report.coverage", taught=cov["taught"], total=cov["total"], percent=cov["percent"]))
@@ -145,6 +172,8 @@ def build_report(state: dict, usage: list, source_label, elapsed_minutes: int | 
     lines += [msg("report.checks_title"), "",
               msg("report.rounds", rounds=state.get("review_round") or 0, max=MAX_FIX_ROUNDS),
               msg("report.counts", found=len(findings), fixed=len(fixed), open=len(open_))]
+    if unverified:
+        lines.append(msg("report.counts_maybe", count=len(unverified)))
     if state.get("writer_models"):
         lines.append(msg("report.writers", models=", ".join(dict.fromkeys(state["writer_models"]))))
     checker_models = list(dict.fromkeys(r.model for r in usage if r.node in ("evaluator",)))
@@ -173,11 +202,19 @@ def build_report(state: dict, usage: list, source_label, elapsed_minutes: int | 
             lines += _finding_lines(f)
     else:
         lines.append(msg("report.no_open"))
+    if unverified:  # the quoted text is gone from the lesson, but no checker looked again
+        lines += ["", msg("report.maybe_fixed_title"), "", msg("report.maybe_fixed_note"), ""]
+        for f in sorted(unverified, key=lambda f: (f.get("screen") or 0)):
+            lines += _finding_lines(f)
     lines += ["", msg("report.fixed_title"), ""]
     if fixed:
         for f in sorted(fixed, key=lambda f: (f.get("screen") or 0)):
-            lines.append(msg("report.fixed_item", screen=f.get("screen") or "-", category=_category(f["category"]),
-                             round=f.get("fixed_round") or "-", problem=_one_line(f.get("problem"))))
+            if f.get("screen"):
+                lines.append(msg("report.fixed_item", screen=f["screen"], category=_category(f["category"]),
+                                 round=f.get("fixed_round") or "-", problem=_one_line(f.get("problem"))))
+            else:  # a finding on the whole lesson (no screen)
+                lines.append(msg("report.fixed_item_lesson", category=_category(f["category"]),
+                                 round=f.get("fixed_round") or "-", problem=_one_line(f.get("problem"))))
     else:
         lines.append(msg("report.no_fixed"))
 

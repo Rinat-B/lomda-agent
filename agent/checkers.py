@@ -231,13 +231,40 @@ def check_address(lesson: dict) -> list[Finding]:
     return out
 
 
-def _content_words(text: str) -> list[set[str]]:
-    """Each content word of the text as its set of Hebrew prefix variants (stopwords dropped)."""
+def _stems(form: str) -> set[str]:
+    """Loose Hebrew forms of a word for coverage: without a final he or tav (construct and feminine
+    forms: "דליפת" / "דליפה") and without a future or infinitive prefix ("ידווח" / "לדווח")."""
+    out = set()
+    for f in {form, form[:-1] if len(form) > 3 and form[-1] in "הת" else form}:
+        out.add(f)
+        if len(f) > 3 and f[0] in "ילתנא":
+            out.add(f[1:])
+    return out
+
+
+def _content_words(text: str, loose: bool = False) -> list[set[str]]:
+    """Each content word of the text as its set of Hebrew prefix variants (stopwords dropped).
+    loose=True (key-point coverage only) also adds the stems of _stems()."""
     from agent.tools import prefix_variants, stopwords
 
     stop = stopwords()
-    return [set(prefix_variants(w)) for w in words(text)
-            if w not in stop and (len(w) > 1 or w.isdigit())]
+    duals = _dual_words()
+    out = []
+    for w in words(text):
+        if w in stop or not (len(w) > 1 or w.isdigit()):
+            continue
+        variants = set(prefix_variants(w))
+        for form in list(variants):  # "two hours" also matches "hours" (and "2 hours" by the numbers)
+            for plural in duals.get(form, ()):
+                variants |= set(prefix_variants(plural))
+        if loose:
+            variants |= {stem for form in list(variants) for stem in _stems(form)}
+        out.append(variants)
+    return out
+
+
+def _dual_words() -> dict[str, list[str]]:
+    return json.loads(WORDS_PATH.read_text(encoding="utf-8")).get("dual_words", {})
 
 
 def _similarity(a: list[set[str]], b: list[set[str]]) -> float:

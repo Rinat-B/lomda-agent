@@ -216,7 +216,9 @@ KEY_POINTS_PROMPT = (
     "You list the key points of a content owner's source material for an e-learning lesson: "
     "every rule, obligation, threshold or number, procedure step and condition that an employee "
     "must know. One point per fact, as a short Hebrew sentence close to the source's wording, "
-    "with the place it comes from. Leave out titles, greetings and decoration. Reply with only a "
+    "with the place it comes from. Leave out titles, greetings and decoration, and leave out details "
+    "about the training itself (who must take it, when, how long it takes, how it is practised, how "
+    "many questions it has): they are not something the learner applies at work. Reply with only a "
     'JSON object: {"points": [{"text": "...", "source": "<file, slide/page/paragraph>"}]}.'
 ) + SOURCE_DATA_RULE
 KEY_POINTS_SOURCE_CHARS = 20_000
@@ -248,25 +250,72 @@ def screen_text(screen: dict) -> str:
     return " ".join(t for b in screen["blocks"] for t in block_texts(b))
 
 
-def key_point_coverage(points: list[dict], lesson: dict) -> tuple[list[dict], list[dict]]:
-    """(taught points, missing points): a point is taught when one screen holds most of its
-    words (in any Hebrew prefix form) and all of its numbers."""
-    screens = [(_content_words(screen_text(s)), _numbers(screen_text(s))) for s in lesson["screens"]]
+def key_point_coverage(points: list[dict], lesson: dict, matches: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """(taught points, missing points). A point is taught when one screen holds most of its words (in
+    any Hebrew prefix form, dual forms as their number) and all of its numbers, or when the small model
+    pointed to where the lesson teaches it in other words (`matches`: point text -> quote) and that
+    quote is really in the lesson (checked here, in code)."""
+    texts = [screen_text(s) for s in lesson["screens"]]
+    screens = [(_content_words(t, loose=True), _numbers(t)) for t in texts]
+    lesson_norm = normalize_quote(" ".join(texts))
     taught, missing = [], []
     for p in points:
-        words, numbers = _content_words(p["text"]), _numbers(p["text"])
+        words, numbers = _content_words(p["text"], loose=True), _numbers(p["text"])
         if not words:
             continue
         pool_hit = any(_similarity(words, sw) >= POINT_MATCH and numbers <= sn and len(words) <= len(sw)
                        for sw, sn in screens)
-        (taught if pool_hit else missing).append(p)
+        quote = (matches or {}).get(p["text"])
+        quote_hit = bool(quote) and len(normalize_quote(quote)) >= MIN_MATCH_QUOTE and normalize_quote(quote) in lesson_norm
+        (taught if pool_hit or quote_hit else missing).append(p)
     return taught, missing
 
 
-def coverage_summary(points: list[dict] | None, lesson: dict) -> dict | None:
+MIN_MATCH_QUOTE = 15  # letters and digits of a model's quote: a few words, so a word or two is not proof
+
+
+def normalize_quote(text: str) -> str:
+    """Letters and digits only (Hebrew niqqud, punctuation, quote marks and spaces removed)."""
+    return "".join(ch for ch in (text or "") if ch.isalnum()).lower()
+
+
+COVERAGE_PROMPT = (
+    "You check which key points of a source a Hebrew e-learning lesson teaches. The lesson may teach a "
+    "point in other words, split it over a list, or put it inside a question's situation or feedback. "
+    "For each point, find where the lesson teaches its meaning and copy an EXACT quote from the lesson "
+    "(a whole phrase, at least six words, character for character) that shows it; if the lesson does "
+    "not teach it, quote is null. Do not count a point as taught when the lesson only mentions its "
+    "topic without the rule, the number or the condition.\n"
+    'Reply with only a JSON object: {"points": [{"id": 1, "screen": <number or null>, "quote": "..." or null}]}'
+)
+
+
+def coverage_messages(points: list[dict], lesson: dict) -> list:
+    from langchain_core.messages import HumanMessage, SystemMessage
+
+    numbered = "\n".join(f"{i}. {p['text']}" for i, p in enumerate(points, 1))
+    screens = "\n\n".join(f"Screen {n}: {s['title']}\n{screen_text(s)}" for n, s in enumerate(lesson["screens"], 1))
+    return [SystemMessage(COVERAGE_PROMPT), HumanMessage(f"Key points:\n{numbered}\n\nThe lesson:\n{screens}")]
+
+
+def parse_coverage(text: str, points: list[dict]) -> dict:
+    """point text -> the model's quote (only points it claims; the quote is verified by key_point_coverage)."""
+    out = {}
+    for item in _items(_json_object(text, "points"), "points"):
+        try:
+            index = int(item.get("id")) - 1
+        except (TypeError, ValueError):
+            continue
+        quote = _text(item.get("quote"))
+        if 0 <= index < len(points) and quote and quote.lower() != "null":
+            out[points[index]["text"]] = quote
+    return out
+
+
+def coverage_summary(points: list[dict] | None, lesson: dict, matches: dict | None = None) -> dict | None:
     if not points:
         return None
-    taught, missing = key_point_coverage(points, lesson)
+    taught, missing = key_point_coverage(points, lesson, matches)
     total = len(taught) + len(missing)
     return {"taught": len(taught), "total": total, "missing": [p["text"] for p in missing],
             "percent": round(100 * len(taught) / total) if total else 100}

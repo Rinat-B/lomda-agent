@@ -247,6 +247,7 @@ class AgentState(TypedDict, total=False):
     audience_in_source: str | None  # the audience the material names, if any
     reasons: dict | None  # the agent's reasons: {"type": "..."}; topics and screens carry their own "reason"
     screens_note: dict | None  # the requested number of screens could not be met as asked (shown at gate 2)
+    coverage_matches: dict | None  # key point -> a lesson quote the small model found (verified in code)
     pending: dict | None  # a proposal the owner confirms at the gate: {"kind": "back" | "cancel", ...}
     clarified: bool | None  # the clarification question was asked (or not needed) in this run
     suggestions: list[dict] | None  # the agent's suggestions {"when", "text", "reason", "answer"} (report.md)
@@ -1591,6 +1592,26 @@ def checkers_must_be_independent() -> bool:
     return active_profile() in (load_config().get("checker_independence") or ["free"])
 
 
+def match_key_points(points: list[dict], lesson: dict, config: RunnableConfig | None,
+                     known: dict | None = None) -> dict:
+    """One small-model call for the key points the word match does not find: a quote from the lesson for
+    each it teaches in other words. The quotes are checked in code (key_point_coverage); a failed call
+    leaves the word match alone."""
+    from agent.evaluation import coverage_messages, key_point_coverage, parse_coverage
+
+    matches = dict(known or {})
+    _, missing = key_point_coverage(points, lesson, matches)
+    if not missing:
+        return matches
+    try:
+        result = _call("key_points", coverage_messages(missing, lesson), config, timeout=LONG_REQUEST_TIMEOUT_SECONDS,
+                       role="small")
+        matches.update(parse_coverage(result.text, missing))
+    except (NodeError, ValueError) as e:
+        log(msg("evaluator.failed_check", check="coverage", error=str(e)[:160]))
+    return matches
+
+
 KEY_POINTS_ATTEMPTS = 2
 
 
@@ -1655,6 +1676,9 @@ def evaluator(state: AgentState, config: RunnableConfig) -> dict:
         logging.getLogger("lomda_agent").warning("check %s failed: %s", check, error)
     review["failed"] = {**(review.get("failed") or {}), **failed}
     review.pop("budget_stop", None)
+    points = update.get("key_points", state.get("key_points"))
+    if points:  # the points the word match misses: where does the lesson teach them in other words?
+        update["coverage_matches"] = match_key_points(points, state["lesson"], config, state.get("coverage_matches"))
     used = _calls_so_far(config)
     if (used is not None and not state.get("owner_request") and actionable(findings)
             and (state.get("review_round") or 0) < MAX_FIX_ROUNDS):
@@ -1823,7 +1847,7 @@ def review_summary(state: AgentState) -> dict:
         + [{"screen": n.get("screen"), "problem": msg("illustrations.failed_open", title=n.get("title", ""),
                                                       problems="; ".join((n.get("problems") or [])[:2]))}
            for n in (state.get("illustration_notes") or {}).values() if n.get("check") == "failed"],
-        "coverage": coverage_summary(state.get("key_points"), state["lesson"]),
+        "coverage": coverage_summary(state.get("key_points"), state["lesson"], state.get("coverage_matches")),
         "budget_stop": (state.get("review") or {}).get("budget_stop"),
         "cost_stop": state.get("cost_stop"),
     }

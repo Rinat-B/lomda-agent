@@ -213,7 +213,7 @@ def run_agent(source: Path = DEFAULT_SOURCE, request: str | None = None, answers
         "findings_total": len(findings),
         "findings_fixed": sum(f["status"] == "fixed" for f in findings),
         "open_findings": [f for f in findings if f["status"] == "open"],
-        "coverage": coverage_summary(values.get("key_points"), lesson) if lesson else None,
+        "coverage": coverage_summary(values.get("key_points"), lesson, values.get("coverage_matches")) if lesson else None,
         "review": values.get("review"),
         "writer_models": values.get("writer_models"),
         "calls": len(records),

@@ -66,6 +66,7 @@ FRESH_RUN = {
     "clarified": None,
     "suggestions": None,
     "research_wide": None,
+    "coverage_matches": None,
     "previous_lesson": None,
     "edit_of": None,
     "cost_cap": None,
