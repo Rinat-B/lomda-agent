@@ -38,6 +38,10 @@
 - NSIS בהתקנה למשתמש (`currentUser`), כדי ש-`data/` ו-`output/` ליד ה-exe יהיו ניתנים לכתיבה.
 - אייקון: `app-icon.png` צויר ב-Edge (Playwright), והאייקונים נוצרים ב-CI עם `tauri icon`.
 - `.github/workflows/desktop.yml`: job ‏`ui` בכל push לענף desktop, ו-job ‏`installer` כשבהודעת ה-commit יש `[build]` או בהרצה ידנית. הסיבה: `workflow_dispatch` עובד רק כשהקובץ נמצא בענף ברירת המחדל (main), ואסור לי לגעת ב-main.
+- ריצה 46195656116 (commit עם `[build]`): הצליחה בניסיון הראשון, 10:40 דקות. כל הבדיקות עברו, `agent.exe` נבנה, בדיקת העשן של `--serve` (health ו-MCP מחובר) עברה, ו-tauri-action בנה את `Lomda Builder_0.1.0_x64-setup.exe` (101 MB).
+- artifact: `lomda-desktop-installer` ב-https://github.com/Rinat-B/lomda-agent/actions/runs/46195656116 (נשמר עד 28.12.2026).
+- לא נבדק: התקנה והרצה של המתקין על מחשב אמיתי (לא התקנתי תוכנה על המחשב בלי אישור).
+- נבדק בקוד: ה-sidecar רץ בלי חלון קונסולה, ותהליכי הבן שלו לא פותחים חלון: `mcp` מפעיל את שרת ה-MCP עם `CREATE_NO_WINDOW`, ו-Playwright מפעיל את ה-driver עם `SW_HIDE`.
 
 ## שינויים בקבצי ליבה (לקראת המיזוג)
 
