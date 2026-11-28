@@ -56,7 +56,11 @@ export default function GateCard({ gate, active, onAnswer, onBack, onPreview }) 
 
       {gate.preview_url && (
         <div className="gate-preview">
-          <iframe title={t('preview_title')} src={apiUrl(gate.preview_url)} />
+          <iframe
+            className={gate.gate === 'structure' ? 'short' : ''}
+            title={t('preview_title')}
+            src={apiUrl(gate.preview_url)}
+          />
           <button type="button" className="link-btn" onClick={() => onPreview(gate.preview_url)}>
             {t('open_preview')}
           </button>

@@ -1,0 +1,30 @@
+תקציר שיחה — סוכן הלומדות
+תאריך: 29.11.2026 00:13
+
+קבצי מקור:
+- sample.pptx (C:\dev\lomda-desktop\data\uploads\9efbc67d\sample.pptx)
+
+בקשות ותוצאות:
+
+1. בקשה: בנה לי לומדה מהמצגת
+   נבנתה לומדה: Fake lesson — נשמרה ב-C:\dev\lomda-desktop\output\sample\index.html
+   דוח לבעל התוכן: C:\dev\lomda-desktop\output\sample\report.md
+
+עלות ושימוש:
+סה"כ: 26 קריאות, 390 טוקנים, $0.000000
+לפי צומת:
+- scope_check: 1 קריאות, 15 טוקנים, $0.000000
+- classify_type: 1 קריאות, 15 טוקנים, $0.000000
+- research: 2 קריאות, 30 טוקנים, $0.000000
+- topic_map: 2 קריאות, 30 טוקנים, $0.000000
+- gate_topics: 2 קריאות, 30 טוקנים, $0.000000
+- plan_structure: 1 קריאות, 15 טוקנים, $0.000000
+- motif: 2 קריאות, 30 טוקנים, $0.000000
+- write_lesson: 2 קריאות, 30 טוקנים, $0.000000
+- build_illustrations: 2 קריאות, 30 טוקנים, $0.000000
+- key_points: 2 קריאות, 30 טוקנים, $0.000000
+- evaluator: 9 קריאות, 135 טוקנים, $0.000000
+לפי מודל:
+- m/free: 24 קריאות, 360 טוקנים, $0.000000
+- baidu/ernie-5.5-flash-preview:free: 1 קריאות, 15 טוקנים, $0.000000
+- nvidia/nemotron-3.5-super-vl:free: 1 קריאות, 15 טוקנים, $0.000000
