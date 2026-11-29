@@ -258,7 +258,7 @@ def run_question(question: str, session: Session, graph, ask_fn: Callable[[str],
 
 
 def reasons_text(graph, session: Session) -> str:
-    """The recorded reasons of this conversation's last lesson run (type, topics, screens)."""
+    """The recorded reasons of this conversation's last lesson run (type, topics, screens, motifs)."""
     try:
         values = graph.get_state(graph_config(session)).values
     except Exception:  # noqa: BLE001 - no checkpoint yet
@@ -269,6 +269,9 @@ def reasons_text(graph, session: Session) -> str:
     lines += [f"Topic '{t['name']}': {t['reason']}" for t in values.get("topic_map") or [] if t.get("reason")]
     lines += [f"Screen {s['number']} '{s['title']}': {s['reason']}"
               for s in (values.get("structure") or {}).get("screens", []) if s.get("reason")]
+    from agent.nodes import motif_reasons_lines
+
+    lines += motif_reasons_lines(values)
     return "\n".join(lines)
 
 

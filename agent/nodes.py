@@ -912,7 +912,17 @@ def plan_structure(state: AgentState, config: RunnableConfig) -> dict:
     asked_for_motif = msg("gate.glossary.structure.motif") in (state.get("feedback") or "")
     if not state.get("motif_candidates") or asked_for_motif:
         update["motif_candidates"] = motif_candidates(state, structure, config)
+        # what each candidate's emblem says is the agent's reason for it ("why these motifs?")
+        update["reasons"] = {**(state.get("reasons") or {}),
+                             "motifs": [c.get("description", "") for c in update["motif_candidates"]]}
     return update
+
+
+def motif_reasons_lines(state: dict) -> list[str]:
+    """The recorded reason for each motif candidate: what its emblem says about the lesson."""
+    reasons = (state.get("reasons") or {}).get("motifs") or [
+        c.get("description", "") for c in state.get("motif_candidates") or []]
+    return [f"Motif candidate {i}: {r}" for i, r in enumerate(reasons, 1) if r]
 
 
 def motif_candidates(state: AgentState, structure: dict, config: RunnableConfig) -> list[dict]:
@@ -1053,9 +1063,12 @@ def _gate_item_text(gate: str, state: AgentState) -> str:
         return f"Proposed type: {_lesson_type(state)}. Reason: {(state.get('reasons') or {}).get('type') or '-'}"
     if gate == "topics":
         return _topics_for_prompt(state["topic_map"])
+    motifs = motif_reasons_lines(state)
+    motifs_text = ("\n\nThe motif candidates and the agent's reason for each (what its emblem says about "
+                   "the lesson):\n" + "\n".join(motifs)) if motifs else ""
     if gate == "review":
-        return _review_for_prompt(state)
-    return _structure_for_prompt(state["structure"])
+        return _review_for_prompt(state) + motifs_text
+    return _structure_for_prompt(state["structure"]) + motifs_text
 
 
 def classify_gate_reply(text: str, gate: str, item_text: str, config: RunnableConfig | None) -> tuple[str, str]:
