@@ -1,6 +1,6 @@
 # Lomda Builder Agent
 
-A command-line agent that turns a content owner's source material (PowerPoint, Word, PDF,
+A command-line agent (and a desktop app over the same agent) that turns a content owner's source material (PowerPoint, Word, PDF,
 text, Markdown) into a Hebrew interactive e-learning lesson ("lomda") that opens in any
 browser, offline. A human approves every major stage. Built with LangGraph; every model call
 goes through OpenRouter.
@@ -106,6 +106,30 @@ where the key goes, and the free-profile limits. Copy `.env.example` to `.env` n
 (or let it ask for the key in a hidden prompt) and run it in a terminal. `agent.exe` alone is
 attached to the Release too. `data/`, `logs/` and `output/` are created next to the exe. Build it yourself
 with `powershell -ExecutionPolicy Bypass -File scripts\build.ps1`.
+
+### The desktop app (track B)
+
+The same agent and the same code, with a window: `LomdaBuilder-Setup.exe` from the
+[latest release](https://github.com/Rinat-B/lomda-agent/releases/latest) installs it for the current user (no admin
+rights). The installer is not signed, so Windows SmartScreen may stop it: "More info" -> "Run anyway". On first run
+open **Settings** (הגדרות) and paste your OpenRouter key; it is saved on this computer only
+(`%APPDATA%\com.lomda.desktop\settings.json`) and passed to the agent as `OPENROUTER_API_KEY`.
+
+What is different from the CLI: files are dragged onto the window; each gate is a card with Approve, Change,
+Back and Ask; running code, writing files and the cost cap ask in a dialog with Yes / No; the gate-3 preview
+and the saved lesson open inside the app; a side panel shows the MCP servers (with a credentials field when one
+needs it), the cost by step and by model, and the model profile; "Create conversation summary" downloads the
+`/summary` file. Underneath it is `agent.exe --serve` (a local FastAPI server, `agent/api/`) that runs the CLI's own
+run path, started and stopped by the Tauri window. Details and development: [desktop/README.md](desktop/README.md).
+
+| Topic map gate | Review gate with the lesson preview |
+| --- | --- |
+| ![Gate 1 card](evals/results/desktop/04_topics_gate.png) | ![Gate 3 card with the preview](evals/results/desktop/10_review_gate_preview.png) |
+| **Writing files: a Yes / No dialog** | **Saved lesson, cost by step** |
+| ![HITL dialog](evals/results/desktop/11_hitl_write_files.png) | ![Saved lesson and cost](evals/results/desktop/12_saved_and_cost.png) |
+
+The screenshots were taken in Edge against `agent.cli --serve --fake-llm` (the test fake model, no cost); all 19
+are in [evals/results/desktop/](evals/results/desktop/).
 
 ### Example
 
@@ -213,21 +237,21 @@ agent/
   guards.py, tools.py, mcp_client.py           injection guard, RAG, MCP client
   mcp_servers/source_reader.py                 the MCP server
   lesson_schema.py, lesson_export.py           lesson.json schema and export
+  api/                                         agent.exe --serve: FastAPI sidecar for the desktop app (SSE, gates as cards)
   assets/                                      lesson.schema.json, player/, Hebrew messages, lucide/ (icons, ISC)
 evals/                                         eval scripts, rubric, fixtures, results/
 tests/                                         unit tests (pytest)
+desktop/                                       the desktop app: ui/ (React, Vite), src-tauri/ (Tauri shell), README.md
 examples/sample_lesson/                        a small hand-made lesson for the player
 docs/SPEC.md                                   the specification (Hebrew)
 docs/agent_audit.md                            audit of the conversation abilities, and what was closed (Hebrew)
 docs/dev_log/                                  development decision logs per day (Hebrew); logs/ holds run logs only (not in git)
 scripts/build.ps1                              PyInstaller build of agent.exe
 manifest.json                                  project manifest
-.github/workflows/release.yml                  builds agent.exe for a v* tag; attaches it and agent.zip to the Release
+.github/workflows/release.yml                  for a v* tag: agent.exe, agent.zip and the desktop installer on the Release
 QUICKSTART.txt                                 download, first run, key and limits (Hebrew and English)
 ```
 
 ## Not built yet
 
-- The desktop app (track B: React, Tauri and a FastAPI sidecar over the same graph) was not built; it is
-  considered for a future version. The CLI (`agent.exe`) is the required track and covers every requirement.
 - Optional narration.

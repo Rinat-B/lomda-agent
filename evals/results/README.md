@@ -201,6 +201,16 @@ professional" is drawn from "connected to the network's security center".
 The number of key points depends on how finely the small model splits the source (19 to 55 for the same deck in
 different extractions), so coverage percentages are comparable within one report, not between runs.
 
+## Desktop app (track B): the UI against the fake model
+
+The desktop app is built (see [desktop/README.md](../../desktop/README.md)). Its check runs no model:
+`desktop/scripts/screenshots.py` drives the built UI in Edge against `agent.cli --serve --fake-llm` (the pytest fake
+model) through a whole lesson: a file added, the type gate, the clarifying question, a question and a change at
+gate 1, a motif choice and a cancelled "back" at gate 2, the browser-check dialog, gate 3 with the preview,
+saving, opening the lesson in the app, the summary download, help, a wrong key in Settings, the profile switch,
+resume and a narrow window. The 19 screenshots and the downloaded summary are in [desktop/](desktop/).
+`tests/test_api.py` covers the same flow through the API (16 tests, part of the pytest suite).
+
 ## Day 10: real run with the new checks
 
 A free run that was stopped mid-way and resumed from its checkpoint, compared with day 9:

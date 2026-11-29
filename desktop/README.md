@@ -6,10 +6,10 @@ The design is in [docs/desktop_plan.md](../docs/desktop_plan.md).
 
 ## Install
 
-Download the `lomda-desktop-installer` artifact from the
-[desktop workflow](../.github/workflows/desktop.yml) run, unzip it and run the `..._x64-setup.exe`
-(a per-user install, no admin rights). Windows SmartScreen may warn about an unsigned installer:
-"More info" -> "Run anyway". Open **Settings** in the app and paste your OpenRouter key once.
+Download `LomdaBuilder-Setup.exe` from the
+[latest release](https://github.com/Rinat-B/lomda-agent/releases/latest) and run it (a per-user install, no
+admin rights). Windows SmartScreen may warn about an unsigned installer: "More info" -> "Run anyway". Open
+**Settings** in the app and paste your OpenRouter key once.
 
 ## Run from source (development)
 
@@ -50,8 +50,8 @@ across restarts, and the output folder (`output/` next to `agent.exe`, inside th
 
 ## Build
 
-`.github/workflows/desktop.yml` on `windows-latest`: tests, `scripts/build.ps1`, a smoke test of
-`agent.exe --serve`, the exe copied to `src-tauri/binaries/agent-<target triple>.exe`, icons from
-`src-tauri/app-icon.png`, `tauri-action` (NSIS), the installer uploaded as an artifact. Until the branch is
-merged, a push to `desktop` runs it (the installer only when the commit message contains `[build]`);
-after the merge, run it by hand (workflow_dispatch).
+`.github/workflows/release.yml` on `windows-latest`, for a `v*` tag (or by hand, workflow_dispatch): tests,
+`scripts/build.ps1`, a smoke test of `agent.exe --serve`, the exe copied to
+`src-tauri/binaries/agent-<target triple>.exe`, icons from `src-tauri/app-icon.png`, `tauri-action` (NSIS), and
+`agent.exe`, `agent.zip` and `LomdaBuilder-Setup.exe` attached to the Release. A manual run uploads the three
+files as artifacts instead.

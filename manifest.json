@@ -1,10 +1,10 @@
 {
   "name": "Lomda Builder Agent",
   "version": "1.0.0",
-  "description": "An agent that turns a content owner's source material (slides, documents, links) into a ready-to-publish interactive Hebrew e-learning module, with human approval at every major stage.",
+  "description": "An agent that turns a content owner's source material (slides, documents, links) into a ready-to-publish interactive Hebrew e-learning module, with human approval at every major stage. Runs as a command-line agent (agent.exe, agent.zip) or as a desktop app (LomdaBuilder-Setup.exe, a Windows installer on the same Release).",
   "creator_name": "Rinat Weiss",
   "contact_information": "https://github.com/Rinat-B",
-  "release_date": "2026-11-20",
+  "release_date": "2026-11-29",
   "repository_url": "https://github.com/Rinat-B/lomda-agent",
   "download_url": "https://github.com/Rinat-B/lomda-agent/releases/latest/download/agent.zip",
   "target_audience": "Content owners: safety officers, legal advisors, HR and training managers",
