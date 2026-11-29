@@ -18,7 +18,9 @@ from agent.navigation import ALLOWED, GoBack, back_proposal, describe_proposal
 
 REVIEW_GATES = ("topics", "structure", "review")
 YESNO_GATES = ("write_files", "save", "browser_check", "cost_cap")
-ACTIONS = ("approve", "change", "ask", "back", "yes", "no", "pause", "text")
+ACTIONS = ("approve", "change", "ask", "back", "yes", "no", "pause", "text", "choice")
+FILES_CHOICES = ("1", "2")
+BUSY_CHOICES = ("1", "2", "3")
 
 
 class AskAgain(Exception):
@@ -62,7 +64,7 @@ def item_markdown(request: dict) -> str:
             parts = [msg(f"conversation.ask_{m}") for m in request["missing"]]
             question = msg("conversation.question", parts=" ".join(parts), audience=defaults.get("audience", ""),
                            screens=defaults.get("screens", ""))
-        return _lines(suggestion, question)
+        return _lines(files_question_text(request), suggestion, question)
     if gate in ("write_files", "save"):
         files = "\n".join(msg('gate.write_files.file', name=f"`{n}`").strip() for n in request.get("files", []))
         exists = msg("gate.write_files.exists") if request.get("exists") else ""
@@ -83,6 +85,24 @@ def item_markdown(request: dict) -> str:
     if gate == "review":
         return format_review(request["summary"])
     return format_topic_map(request.get("topic_map") or request.get("topics") or [])
+
+
+def files_question_text(request: dict) -> str:
+    """Clarify gate: files of both lesson types; one lesson from all of them, or separate ones."""
+    q = request.get("files_question")
+    if not q:
+        return ""
+    listing = ", ".join(f"{f} ({msg('lesson_types.' + k)})" for f, k in q["files"].items())
+    return msg("conversation.files_question", files=listing, separate=", ".join(q["separate"]))
+
+
+def gate_options(request: dict) -> list[dict]:
+    """Choices shown as radio buttons on the card (the clarify gate's files question)."""
+    q = request.get("files_question")
+    if request.get("gate") != "clarify" or not q:
+        return []
+    return [{"value": "1", "label": msg("desktop.ui.files_one")},
+            {"value": "2", "label": msg("desktop.ui.files_separate", separate=", ".join(q["separate"]))}]
 
 
 _CLI_HINT = re.compile(r"\s*\[[^\]]*\]\s*:?\s*$|\s*:\s*$")
@@ -125,26 +145,74 @@ class ApiGates:
         self.pending: dict | None = None
         self._request: dict | None = None
         self._answers: queue.Queue | None = None
+        self._preload: dict | None = None
 
-    # ---- the worker side ------------------------------------------------------------------------
-    def ask_gate(self, request: dict, *_args, **_kwargs) -> dict:
+    def preload(self, answer: dict) -> None:
+        """The next gate gets this answer first (a chat message to a conversation that stands at a
+        gate from an earlier run: agent.cli.answer_first in the CLI)."""
+        with self._lock:
+            self._preload = answer
+
+    def _wait(self, event: dict, resolve):
+        """Emit the gate event, then hand each answer to resolve() until it returns a value."""
         bus = self.runtime.bus
-        gate = self._gate_event(request)
         answers: queue.Queue = queue.Queue()
         with self._lock:
-            self.pending, self._request, self._answers = gate, request, answers
-        bus.emit("gate", gate=gate)
+            self.pending, self._answers = event, answers
+            if self._preload is not None:
+                answers.put(self._preload)
+                self._preload = None
+        bus.emit("gate", gate=event)
         try:
             while True:
                 answer = answers.get()
                 try:
-                    return self.resolve(request, answer)
+                    return resolve(answer)
                 except AskAgain as again:
-                    bus.emit("line", text=again.text, style="warning", gate_id=gate["id"])
+                    bus.emit("line", text=again.text, style="warning", gate_id=event["id"])
         finally:
             with self._lock:
                 self.pending, self._request, self._answers = None, None, None
-            bus.emit("gate_closed", gate_id=gate["id"])
+            bus.emit("gate_closed", gate_id=event["id"])
+
+    def ask_prompt(self, prompt: str) -> str:
+        """A question the CLI asks outside a gate (agent.cli.handle_busy: 1/2/3, and the [Y/N] of
+        /model balanced it may lead to), as a modal. Returns what the CLI user would type."""
+        busy = prompt == msg("busy.ask")
+        event = {**self._empty_event(), "gate": "busy" if busy else "prompt",
+                 "kind": "choice" if busy else "yesno",
+                 "title": msg("desktop.gate.titles.busy" if busy else "desktop.gate.titles.confirm"),
+                 "markdown": _plain_question(prompt) if not busy else msg("desktop.ui.busy_text"),
+                 "question": "" if busy else _plain_question(prompt)}
+        if busy:
+            event["options"] = [{"value": v, "label": msg(f"desktop.ui.busy_options.{v}")} for v in BUSY_CHOICES]
+
+        def resolve(answer: dict) -> str:
+            action = answer.get("action")
+            if busy:
+                if action == "pause":
+                    return "3"
+                value = str(answer.get("choice") or answer.get("text") or "").strip()
+                if value in BUSY_CHOICES:
+                    return value
+                raise AskAgain(msg("busy.again"))
+            if action in ("yes", "approve"):
+                return "Y"
+            if action in ("no", "change", "pause"):
+                return "N"
+            raise AskAgain(msg("desktop.errors.yes_or_no"))
+
+        return self._wait(event, resolve)
+
+    def _empty_event(self) -> dict:
+        return {"id": next(self._ids), "gate": "", "kind": "", "title": "", "markdown": "", "answer": "",
+                "question": "", "back_targets": [], "unverified": [], "motifs": [], "lesson_ready": False,
+                "preview_url": None, "options": [], "default_option": None}
+
+    # ---- the worker side ------------------------------------------------------------------------
+    def ask_gate(self, request: dict, *_args, **_kwargs) -> dict:
+        self._request = request
+        return self._wait(self._gate_event(request), lambda answer: self.resolve(request, answer))
 
     def _gate_event(self, request: dict) -> dict:
         gate_name = request.get("gate") or ""
@@ -164,6 +232,8 @@ class ApiGates:
                        for m in request.get("motifs") or []],
             "lesson_ready": bool(request.get("lesson_ready")),
             "preview_url": None,
+            "options": gate_options(request),
+            "default_option": "2" if gate_options(request) else None,
         }
         if kind == "review" and gate_name == "review" and request.get("lesson"):
             event["preview_url"] = self.runtime.export_preview(request["lesson"], request.get("illustrations"))
@@ -207,6 +277,8 @@ class ApiGates:
                 raise AskAgain(msg("desktop.errors.yes_or_no"))
             if not text:
                 raise AskAgain(msg("desktop.errors.empty_text"))
+            if kind == "clarify" and request.get("files_question"):
+                return {"text": text, "files_choice": "2"}
             return {"text": text}
         if kind == "confirm":
             if action not in ("yes", "approve", "no", "change"):
@@ -233,10 +305,14 @@ class ApiGates:
                 return {"text": text}
             raise AskAgain(msg("desktop.errors.empty_text"))
         if kind == "clarify":
-            if action in ("approve", "yes") and not text:
-                return {"accept": True}
+            extra: dict = {}
+            if request.get("files_question"):
+                choice = str(answer.get("choice") or "")
+                extra["files_choice"] = choice if choice in FILES_CHOICES else "2"
+            if action in ("approve", "yes", "choice") and not text:
+                return {"accept": True, **extra}
             if text:
-                return {"text": text}
+                return {"text": text, **extra}
             raise AskAgain(msg("desktop.errors.empty_text"))
         # the review gates: topics, structure, review
         if action in ("approve", "yes"):

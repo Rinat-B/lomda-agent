@@ -7,7 +7,7 @@ import { api, apiUrl, download, openEvents, post } from './api.js';
 import { t } from './i18n.js';
 import { initialState, reducer } from './store.js';
 
-const MODAL_KINDS = ['yesno', 'confirm'];
+const MODAL_KINDS = ['yesno', 'confirm', 'choice'];
 
 function ChatItem({ item, state, onAnswer, onBack, onPreview }) {
   switch (item.kind) {
@@ -101,10 +101,10 @@ function ChatItem({ item, state, onAnswer, onBack, onPreview }) {
 
 function HitlModal({ gate, onAnswer }) {
   const [sending, setSending] = useState(false);
-  const answer = async (action) => {
+  const answer = async (action, choice) => {
     setSending(true);
     try {
-      await onAnswer({ gate_id: gate.id, action });
+      await onAnswer({ gate_id: gate.id, action, ...(choice ? { choice } : {}) });
     } finally {
       setSending(false);
     }
@@ -112,7 +112,21 @@ function HitlModal({ gate, onAnswer }) {
   return (
     <Modal
       title={gate.title}
-      footer={(
+      footer={gate.kind === 'choice' ? (
+        <div className="choice-buttons">
+          {gate.options.map((o, i) => (
+            <button
+              key={o.value}
+              type="button"
+              className={`btn ${i === 0 ? 'primary' : ''}`}
+              disabled={sending}
+              onClick={() => answer('choice', o.value)}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      ) : (
         <>
           <button type="button" className="btn primary" disabled={sending} onClick={() => answer('yes')}>
             {t('yes')}

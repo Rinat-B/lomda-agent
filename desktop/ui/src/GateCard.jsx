@@ -10,12 +10,13 @@ export default function GateCard({ gate, active, onAnswer, onBack, onPreview }) 
   const [text, setText] = useState('');
   const [motif, setMotif] = useState(0);
   const [facts, setFacts] = useState([]);
+  const [option, setOption] = useState(gate.default_option || null);
   const [sending, setSending] = useState(false);
 
   const send = async (answer) => {
     setSending(true);
     try {
-      await onAnswer({ gate_id: gate.id, ...answer });
+      await onAnswer({ gate_id: gate.id, ...(option ? { choice: option } : {}), ...answer });
       setMode(null);
       setText('');
     } finally {
@@ -76,6 +77,22 @@ export default function GateCard({ gate, active, onAnswer, onBack, onPreview }) 
               <span>
                 <strong>{t('motif_option', { index: i + 1 })}</strong> {mo.description}
               </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      {active && (gate.options || []).length > 0 && (
+        <fieldset className="gate-choice">
+          {gate.options.map((o) => (
+            <label key={o.value} className="choice">
+              <input
+                type="radio"
+                name={`option-${gate.id}`}
+                checked={option === o.value}
+                onChange={() => setOption(o.value)}
+              />
+              <span>{o.label}</span>
             </label>
           ))}
         </fieldset>

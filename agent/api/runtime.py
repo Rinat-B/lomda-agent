@@ -65,6 +65,19 @@ class Runtime:
         setattr_fn(console, "show", self.show)
         setattr_fn(cli, "ask_gate", self.gates.ask_gate)
         setattr_fn(cli, "open_preview", self.lesson_saved)
+        handle_busy = cli.handle_busy
+
+        def api_handle_busy(busy, session, graph, ask_fn=None, store=None, sleep=None):
+            """Free models busy: the CLI's own handling, with its 1/2/3 and [Y/N] asked in a modal."""
+            return handle_busy(busy, session, graph, ask_fn=self.gates.ask_prompt, store=store, sleep=sleep)
+
+        def api_answer_first(first, ask_fn=None):
+            """A chat message to a conversation that stands at a gate: the gate's first answer."""
+            self.gates.preload({"action": "text", "text": first})
+            return self._no_input
+
+        setattr_fn(cli, "handle_busy", api_handle_busy)
+        setattr_fn(cli, "answer_first", api_answer_first)
         set_command_hook(None)  # gate commands come as their own requests
 
     @staticmethod

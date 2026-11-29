@@ -257,3 +257,56 @@ def test_sse_stream_replays_after_an_id():
     assert "id: 3" in next(stream)
     assert next(stream) == ": keepalive\n\n"
     stop.set()
+
+
+def test_busy_models_ask_in_a_modal(api):
+    """agent.cli.handle_busy's 1/2/3 and the [Y/N] for balanced come to the UI, not stdin."""
+    import agent.cli as cli
+    from agent import llm
+    from agent.errors import ModelsBusyError
+
+    client, runtime = api
+    busy = ModelsBusyError("writer", 200, [])
+    results = []
+    runtime._start(lambda: results.append(
+        cli.handle_busy(busy, runtime.session, runtime.graph, store=None, sleep=lambda s: None)))
+    choice = next_event(runtime, 0, ("gate",))["gate"]
+    assert choice["kind"] == "choice" and [o["value"] for o in choice["options"]] == ["1", "2", "3"]
+    client.post("/api/gate", json={"gate_id": choice["id"], "action": "choice", "text": "7"})
+    deadline = time.monotonic() + TIMEOUT
+    while not any(e["type"] == "line" and e.get("gate_id") == choice["id"] for e in runtime.bus.since(0)):
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert runtime.gates.pending["id"] == choice["id"]  # still asking
+    mark = runtime.bus.last_id
+    client.post("/api/gate", json={"gate_id": choice["id"], "action": "choice", "text": "2"})
+    confirm = next_event(runtime, mark, ("gate",))["gate"]
+    assert confirm["kind"] == "yesno" and "balanced" in confirm["markdown"]
+    client.post("/api/gate", json={"gate_id": confirm["id"], "action": "yes"})
+    runtime.wait_idle(TIMEOUT)
+    assert results == [True] and llm.active_profile() == "balanced"
+
+
+def test_a_message_to_a_paused_gate_answers_it(api):
+    """A message to a conversation that stands at a gate from an earlier run (cli.answer_first)."""
+    client, runtime = api
+    upload(client)
+    client.post("/api/message", json={"text": "build me a lesson from the deck"})
+    gates, after = drive(client, runtime, stop_at="topics")
+    client.post("/api/gate", json={"gate_id": gates[-1]["id"], "action": "pause"})
+    after = next_event(runtime, after, ("run_finished",))["id"]
+    assert client.post("/api/message", json={"text": "למה הנושא הראשון?"}).json()["handled_as"] == "run"
+    shown = next_event(runtime, after, ("gate",))  # the gate again; the message is its first answer
+    again = next_event(runtime, shown["id"], ("gate",))["gate"]
+    assert shown["gate"]["gate"] == again["gate"] == "topics" and "FAKE ANSWER" in again["answer"]
+
+
+def test_clarify_files_question():
+    from agent.api.gates import ApiGates, gate_options
+
+    request = {"gate": "clarify", "defaults": {"audience": "a", "screens": 5}, "missing": [],
+               "files_question": {"files": {"a.pptx": "training", "b.pdf": "compliance"}, "separate": ["a.pptx"]}}
+    assert [o["value"] for o in gate_options(request)] == ["1", "2"]
+    assert ApiGates.resolve(request, {"action": "approve", "choice": "1"}) == {"accept": True, "files_choice": "1"}
+    assert ApiGates.resolve(request, {"action": "approve"}) == {"accept": True, "files_choice": "2"}
+    assert ApiGates.resolve(request, {"action": "text", "text": "x"}) == {"text": "x", "files_choice": "2"}
