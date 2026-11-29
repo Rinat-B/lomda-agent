@@ -1,0 +1,8 @@
+node_modules/
+package-lock.json
+ui/dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+src-tauri/binaries/*
+!src-tauri/binaries/.gitkeep
