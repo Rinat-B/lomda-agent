@@ -91,3 +91,15 @@
 - SPEC: מסלול B מסומן כמומש, עם תיאור של מה שנבנה בפועל ושל מה שמהאפיון המקורי לא נבנה (מד ארבעה שלבים, כרטיסי קול והעשרות). בטבלת הדרישות: Desktop מומש, ו"ייצוא תקציר שיחה" מומש ב-CLI (`/summary`) וב-Desktop (הכפתור מוריד קובץ).
 - manifest.json: `download_url` כבר הצביע על `releases/latest/download/agent.zip`. אין במבנה שדה למתקין, ולא הוספתי מפתח לא מוכר. התיאור מציין עכשיו שיש גם מתקין Desktop באותו Release, ו-`release_date` עודכן ל-29.11.
 - desktop/README.md: ההתקנה מה-Release במקום מ-artifact.
+
+## חלק ה' — Release
+- **workflow אחד:** `release.yml` על תג `v*`, וגם `workflow_dispatch` לבנייה ידנית. job אחד ב-windows-latest:
+  - בדיקות, `build.ps1`, ובדיקת עשן של ה-CLI (`/mcp`) ושל `--serve` (health ו-MCP)
+  - `agent.zip`
+  - agent.exe נכנס כ-sidecar, האייקונים נוצרים, ו-tauri-action בונה את מתקין ה-NSIS
+  - המתקין מועתק בשם קבוע, `LomdaBuilder-Setup.exe`, כי השם של Tauri כולל רווח וגרסה
+  - שלושת הקבצים מצורפים ל-Release
+- תג עם `-rc` נבנה כ-pre-release, כך ש-`releases/latest` (ה-download_url ב-manifest) לא זז עד v1.0.0. בהרצה ידנית הקבצים עולים כ-artifact. `desktop.yml` (עם תנאי `[build]` וטריגר על הענף) נמחק.
+- גרסת אפליקציית ה-Desktop עודכנה ל-1.0.0 (package.json, tauri.conf.json, Cargo.toml).
+- **exe מקומי:** `dist\agent.exe` לא היה נעול, והבנייה הלכה ל-dist (103.1MB). בדיקת עשן: `/mcp` ב-CLI, ו-`--serve` ענה ל-health ו-MCP. אחרי הבדיקה עצרתי את שלושת התהליכים שהפעלתי.
+- **pytest:** 609 עברו בלי test_player_browser, ו-12 עברו בו בנפרד (621).

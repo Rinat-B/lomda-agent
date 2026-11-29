@@ -1,16 +1,21 @@
-# Build agent.exe on Windows and attach it to a GitHub Release when a version tag is pushed.
+# Build the release on Windows and attach three files to the GitHub Release of a v* tag:
+#   agent.exe               the CLI (and, with --serve, the desktop app's sidecar)
+#   agent.zip               agent.exe, .env.example and QUICKSTART.txt
+#   LomdaBuilder-Setup.exe  the desktop app's installer (Tauri, NSIS), with agent.exe inside
 #
 #   git tag v1.0.0
 #   git push origin v1.0.0
 #
-# The Release is created for the tag (or updated if it exists) with dist/agent.exe as an
-# asset, so manifest.json's download_url (releases/latest/download/agent.exe) points to it.
+# A tag with "-rc" (v1.0.0-rc2) makes a pre-release, so releases/latest (manifest.json's download_url)
+# keeps pointing to the last final release. A manual run (workflow_dispatch) builds the same files and
+# uploads them as workflow artifacts instead of a Release.
 name: release
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,7 +24,7 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - name: Check out the tagged commit
+      - name: Check out the commit
         uses: actions/checkout@v7
 
       - name: Set up Python
@@ -44,7 +49,7 @@ jobs:
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -DistPath dist
 
-      - name: Smoke test (the exe starts and lists its MCP server)
+      - name: Smoke test the CLI (the exe starts and lists its MCP server)
         shell: pwsh
         env:
           OPENROUTER_API_KEY: "sk-or-ci-placeholder"
@@ -54,6 +59,23 @@ jobs:
           $p = Start-Process -FilePath dist\agent.exe -RedirectStandardInput smoke.txt -RedirectStandardOutput smoke_out.txt -NoNewWindow -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "agent.exe did not exit within 120 s" }
           if (-not (Select-String -Path smoke_out.txt -Pattern "source-reader" -Quiet)) { Get-Content smoke_out.txt; throw "smoke test failed" }
+
+      - name: Smoke test the sidecar (agent.exe --serve answers /api/health and lists its MCP server)
+        shell: pwsh
+        env:
+          OPENROUTER_API_KEY: "sk-or-ci-placeholder"
+          LANGSMITH_TRACING: "false"
+        run: |
+          $p = Start-Process -FilePath dist\agent.exe -ArgumentList "--serve", "--port", "8799" -PassThru -NoNewWindow -RedirectStandardOutput serve_out.txt -RedirectStandardError serve_err.txt
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep -Seconds 1
+            try { $h = Invoke-RestMethod http://127.0.0.1:8799/api/health; if ($h.ok) { $ok = $true; break } } catch {}
+          }
+          if (-not $ok) { Get-Content serve_out.txt, serve_err.txt -ErrorAction SilentlyContinue; Stop-Process -Id $p.Id -Force; throw "agent.exe --serve did not start" }
+          $mcp = Invoke-RestMethod http://127.0.0.1:8799/api/mcp
+          Stop-Process -Id $p.Id -Force
+          if (-not ($mcp.servers | Where-Object { $_.name -eq "source-reader" -and $_.connected })) { throw "source-reader is not connected" }
 
       - name: Pack agent.zip (agent.exe, .env.example, QUICKSTART.txt)
         shell: pwsh
@@ -65,10 +87,63 @@ jobs:
           $names = Get-ChildItem -Force zipcheck -Name
           foreach ($n in "agent.exe", ".env.example", "QUICKSTART.txt") { if ($names -notcontains $n) { throw "agent.zip is missing $n" } }
 
-      - name: Attach agent.exe and agent.zip to the Release
+      - name: Put agent.exe in the desktop bundle as the sidecar
+        shell: pwsh
+        run: |
+          $triple = (rustc -vV | Select-String "^host: (.*)$").Matches[0].Groups[1].Value
+          Copy-Item dist\agent.exe "desktop\src-tauri\binaries\agent-$triple.exe"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the UI and the Tauri CLI
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Make the app icons
+        working-directory: desktop
+        run: npm run tauri -- icon src-tauri/app-icon.png
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+
+      - name: Build the desktop installer
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: desktop
+          args: --bundles nsis
+
+      - name: Name the installer LomdaBuilder-Setup.exe
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop\src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
+          if (-not $setup) { throw "no NSIS installer was built" }
+          Copy-Item $setup.FullName dist\LomdaBuilder-Setup.exe
+          Get-ChildItem dist\agent.exe, dist\agent.zip, dist\LomdaBuilder-Setup.exe | Format-Table Name, Length
+
+      - name: Attach the three files to the Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/agent.exe
             dist/agent.zip
+            dist/LomdaBuilder-Setup.exe
+          prerelease: ${{ contains(github.ref_name, '-rc') }}
           generate_release_notes: true
+
+      - name: Upload the three files (manual run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lomda-release-files
+          path: |
+            dist/agent.exe
+            dist/agent.zip
+            dist/LomdaBuilder-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
