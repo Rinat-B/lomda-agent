@@ -103,3 +103,5 @@
 - גרסת אפליקציית ה-Desktop עודכנה ל-1.0.0 (package.json, tauri.conf.json, Cargo.toml).
 - **exe מקומי:** `dist\agent.exe` לא היה נעול, והבנייה הלכה ל-dist (103.1MB). בדיקת עשן: `/mcp` ב-CLI, ו-`--serve` ענה ל-health ו-MCP. אחרי הבדיקה עצרתי את שלושת התהליכים שהפעלתי.
 - **pytest:** 609 עברו בלי test_player_browser, ו-12 עברו בו בנפרד (621).
+- **תג v1.0.0-rc2:** ה-workflow (46293703361) הצליח בניסיון הראשון, תוך כ-8 דקות. ה-Release סומן כ-pre-release אוטומטית, ויש בו שלושה קבצים: agent.exe (104.4MB), agent.zip (103.6MB), LomdaBuilder-Setup.exe (106.2MB). לא היה צורך ב-rc3.
+- **שים לב:** מאז ש-rc1 סומן כ-pre-release, ה-"Latest" ב-GitHub הוא v0.9.0, ולכן `releases/latest/download/...` (ה-manifest וה-README) מוריד את v0.9.0 עד שיתויג v1.0.0.
