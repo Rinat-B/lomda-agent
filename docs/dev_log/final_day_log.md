@@ -62,3 +62,8 @@
 - **תג v1.0.0-rc1:** ה-workflow (46197743473) הצליח. ב-Release יש agent.exe (103.9MB) ו-agent.zip (103.1MB), וה-ZIP כולל `.env.example`, `agent.exe` ו-`QUICKSTART.txt`. ה-Release לא מסומן כ-pre-release, ולכן הוא עכשיו ה-"latest" שה-manifest מצביע עליו. לא שיניתי את זה בלי לשאול.
 - **ענף desktop:** ב-origin יש ענף `desktop` עם 6 commits שלא ב-main (sidecar, React, Tauri, workflow של מתקין), שלא נוצרו כאן. ב-main כתבתי, כמו שהתבקש, שמסלול ה-Desktop לא מומש.
 - **תקציב:** $0 מתוך $0.2 (רק קריאות free).
+
+# יום ההגשה: מיזוג ה-Desktop ו-v1.0.0-rc2 (29.11.2026)
+
+## חלק א' — ה-Release הקודם
+- v1.0.0-rc1 סומן כ-pre-release (`gh release edit --prerelease`). הקבצים בו נשארו כמו שהיו: agent.exe ו-agent.zip.
