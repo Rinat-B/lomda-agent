@@ -96,3 +96,17 @@ def test_a_bare_number_after_the_list_picks_it(api):
     assert runtime.handler.resume_listed
     assert client.post("/api/message", json={"text": "1"}).json()["handled_as"] == "resume"
     assert next_event(runtime, after, ("gate",))["gate"]["gate"] == "topics" and runtime.session.thread_id == thread
+
+
+def test_a_change_at_gate_1_says_what_changed_or_that_nothing_did(api):
+    client, runtime = api
+    upload(client)
+    client.post("/api/message", json={"text": REQUEST})
+    gates, after = drive(client, runtime, stop_at="topics")
+    client.post("/api/gate", json={"gate_id": gates[-1]["id"], "action": "change", "text": "להוסיף נושא על צמיגים"})
+    first = next_event(runtime, after, ("gate",))
+    assert first["gate"]["change_note"] == msg("gate.change.added", items="TIRES")
+    assert first["gate"]["markdown"].startswith(f"**{msg('gate.change.added', items='TIRES')}**")
+    client.post("/api/gate", json={"gate_id": first["gate"]["id"], "action": "change", "text": "עוד צמיגים"})
+    second = next_event(runtime, first["id"], ("gate",))  # the fake returns the same map
+    assert second["gate"]["change_note"] == msg("gate.change.nothing_topics")

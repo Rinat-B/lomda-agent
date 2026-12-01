@@ -438,7 +438,7 @@ export default function App({ health }) {
         <div className="brand">
           <span className="logo" aria-hidden="true">ל</span>
           <h1>{t('app_title')}</h1>
-          {health?.version && <span className="muted version" dir="ltr">{t('version', { version: health.version })}</span>}
+          {health?.version && <span className="muted version" dir="rtl">{t('version', { version: `⁦${health.version}⁩` })}</span>}
           {health?.fake && <span className="pill warn">{t('fake_mode')}</span>}
         </div>
         <div className={`status ${state.gate ? 'waiting' : state.busy ? 'working' : ''}`} aria-live="polite">

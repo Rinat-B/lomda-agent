@@ -1,0 +1,38 @@
+[
+  {
+    "check": 2,
+    "name": "dropped file + request reach gate 1",
+    "ok": true,
+    "detail": "sample.pptx"
+  },
+  {
+    "check": 3,
+    "name": "a change says what changed, or that nothing did",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": 1,
+    "name": "my messages and gate answers are bubbles",
+    "ok": true,
+    "detail": "6 bubbles; missing []"
+  },
+  {
+    "check": 4,
+    "name": "continue (buttons) and /resume N, with the history",
+    "ok": true,
+    "detail": "button: 6 bubbles, /resume 1: 6 bubbles"
+  },
+  {
+    "check": 6,
+    "name": "the lesson is saved and opens in the app",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": 5,
+    "name": "create summary makes a real summary",
+    "ok": true,
+    "detail": "0 sections missing"
+  }
+]

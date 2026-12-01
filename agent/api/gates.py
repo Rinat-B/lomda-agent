@@ -230,7 +230,7 @@ class ApiGates:
         return self._wait(event, resolve)
 
     def _empty_event(self) -> dict:
-        return {"id": next(self._ids), "gate": "", "kind": "", "title": "", "markdown": "", "answer": "",
+        return {"id": next(self._ids), "gate": "", "kind": "", "title": "", "markdown": "", "change_note": "", "answer": "",
                 "question": "", "back_targets": [], "unverified": [], "motifs": [], "lesson_ready": False,
                 "preview_url": None, "options": [], "default_option": None}
 
@@ -248,7 +248,9 @@ class ApiGates:
             "kind": kind,
             "title": msg(f"desktop.gate.titles.{'confirm' if kind == 'confirm' else gate_name}")
             if gate_name or kind == "confirm" else "",
-            "markdown": item_markdown(request),
+            "markdown": _lines(f"**{request['change_note']}**" if request.get("change_note") else "",
+                               item_markdown(request)),
+            "change_note": request.get("change_note") or "",
             "answer": request.get("answer") or "",
             "question": question_text(request),
             "back_targets": list(ALLOWED.get(gate_name, ())) if kind == "review" else [],

@@ -1,6 +1,14 @@
 """Drive the desktop UI in Edge against `python -m agent.cli --serve --fake-llm --port 8800` (serving
 desktop/ui/dist) and save screenshots to evals/results/desktop/.
 
+--acceptance runs the rc3 acceptance list instead (evals/results/desktop/rc3/, with results.json):
+  1. my messages are shown, also my answers at the gates;
+  2. a dropped file and a request reach gate 1;
+  3. a change request gets an explicit answer, also when nothing changed;
+  4. "continue a conversation" and "/resume N" work, and the history is shown;
+  5. "create summary" makes a real summary;
+  6. the lesson is saved and opens inside the app.
+
     .venv\\Scripts\\python desktop\\scripts\\screenshots.py [--url http://127.0.0.1:8800]
 """
 
@@ -44,10 +52,189 @@ def modal_answer(page: Page, label: str) -> None:
     expect(dialog).to_be_hidden(timeout=TIMEOUT)
 
 
+MESSAGES = json.loads((ROOT / "agent" / "assets" / "messages_he.json").read_text(encoding="utf-8"))
+REQUEST = "בנה לי לומדה מהמצגת"
+CHANGE_1 = "להוסיף נושא על צמיגים"
+CHANGE_2 = "עוד נושא על צמיגים"
+QUESTION = "למה בחרת את הנושא הראשון?"
+
+
+def he(key: str, **kw) -> str:
+    node = MESSAGES
+    for part in key.split("."):
+        node = node[part]
+    for k, v in kw.items():
+        node = node.replace("{" + k + "}", str(v))
+    return node
+
+
+def my_bubbles(page: Page) -> list[str]:
+    return [t.strip() for t in page.locator(".msg.user .bubble").all_inner_texts()]
+
+
+def drop_file(page: Page, path: Path) -> None:
+    """A real drop event with the file's bytes (the same handler as dragging a file from Explorer)."""
+    import base64
+
+    data = base64.b64encode(path.read_bytes()).decode()
+    page.evaluate("""([name, b64]) => {
+        const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], name));
+        const app = document.querySelector('.app');
+        app.dispatchEvent(new DragEvent('dragenter', {dataTransfer: dt, bubbles: true}));
+        app.dispatchEvent(new DragEvent('drop', {dataTransfer: dt, bubbles: true, cancelable: true}));
+    }""", [path.name, data])
+
+
+def send(page: Page, text: str) -> None:
+    page.locator(".composer textarea").fill(text)
+    page.keyboard.press("Enter")
+
+
+def new_conversation(page: Page) -> None:
+    page.get_by_role("button", name=UI["new"], exact=True).click()
+    modal_answer(page, UI["yes"])
+
+
+def acceptance(url: str) -> int:
+    out = OUT / "rc3"
+    out.mkdir(parents=True, exist_ok=True)
+    titles = MESSAGES["desktop"]["gate"]["titles"]
+    results: list[dict] = []
+
+    def check(number: int, name: str, ok: bool, detail: str = "") -> None:
+        results.append({"check": number, "name": name, "ok": bool(ok), "detail": detail})
+        print("PASS" if ok else "FAIL", number, name, detail.encode("ascii", "replace").decode())
+
+    def snap(page: Page, name: str) -> None:
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(out / f"{name}.png"))
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge")
+        page = browser.new_page(viewport={"width": 1366, "height": 900}, accept_downloads=True)
+        try:
+            page.goto(url)
+            expect(page.locator(".composer textarea")).to_be_visible(timeout=TIMEOUT)
+            new_conversation(page)
+
+            # 2. a dropped file and a request reach gate 1
+            drop_file(page, SAMPLE)
+            expect(page.locator(".file-list li")).to_have_count(1, timeout=TIMEOUT)
+            snap(page, "01_file_dropped")
+            send(page, REQUEST)
+            wait_card_title(page, titles["type"])
+            click_in_card(page, UI["yes"])
+            wait_card_title(page, titles["clarify"])
+            click_in_card(page, UI["accept_defaults"])
+            wait_card_title(page, titles["topics"])
+            snap(page, "02_gate1_reached")
+            check(2, "dropped file + request reach gate 1", True, SAMPLE.name)
+
+            # 3. a change gets an explicit answer, also when nothing changed
+            body = page.locator(".gate-card.active .gate-body")
+            click_in_card(page, UI["change"])
+            active_card(page).locator("textarea").fill(CHANGE_1)
+            click_in_card(page, UI["send_change"])
+            added = he("gate.change.added", items="TIRES")
+            expect(body).to_contain_text(added, timeout=TIMEOUT)
+            snap(page, "03_change_added")
+            click_in_card(page, UI["change"])
+            active_card(page).locator("textarea").fill(CHANGE_2)
+            click_in_card(page, UI["send_change"])
+            nothing = he("gate.change.nothing_topics")
+            expect(body).to_contain_text(nothing[:40], timeout=TIMEOUT)
+            snap(page, "04_change_nothing")
+            check(3, "a change says what changed, or that nothing did", True)
+
+            click_in_card(page, UI["ask"])
+            active_card(page).locator("textarea").fill(QUESTION)
+            click_in_card(page, UI["send_question"])
+            expect(page.locator(".gate-card.active .gate-answer")).to_be_visible(timeout=TIMEOUT)
+
+            # 1. my messages, also my answers at the gates
+            mine = my_bubbles(page)
+            want = [REQUEST, he("desktop.you.approved"), CHANGE_1, CHANGE_2, QUESTION]
+            page.locator(".msg.user .bubble").last.scroll_into_view_if_needed()
+            snap(page, "05_my_messages")
+            check(1, "my messages and gate answers are bubbles", all(w in mine for w in want),
+                  f"{len(mine)} bubbles; missing {[w for w in want if w not in mine]}")
+
+            # 4. "continue a conversation" (the list as buttons) and "/resume N", with the history
+            new_conversation(page)  # pauses the waiting gate
+            page.get_by_role("button", name=UI["resume"], exact=True).click()
+            dialog = page.get_by_role("dialog")
+            expect(dialog.locator(".resume-list li").first).to_be_visible(timeout=TIMEOUT)
+            snap(page, "06_resume_list")
+            dialog.locator(".resume-list li").first.get_by_role("button").click()
+            wait_card_title(page, titles["topics"])
+            expect(page.locator(".msg.user .bubble").first).to_be_visible(timeout=TIMEOUT)
+            history = my_bubbles(page)
+            snap(page, "07_resumed_with_history")
+            ok_button = all(w in " ".join(history) for w in (REQUEST, CHANGE_1, QUESTION))
+
+            new_conversation(page)
+            send(page, "/resume")
+            expect(page.get_by_role("dialog").locator(".resume-list li").first).to_be_visible(timeout=TIMEOUT)
+            snap(page, "08_resume_typed_opens_the_list")
+            page.get_by_role("button", name=UI["close"]).click()
+            send(page, "/resume 1")
+            wait_card_title(page, titles["topics"])
+            expect(page.locator(".msg.user .bubble").first).to_be_visible(timeout=TIMEOUT)
+            history_n = my_bubbles(page)
+            snap(page, "09_resume_n_with_history")
+            ok_n = all(w in " ".join(history_n) for w in (REQUEST, CHANGE_1, QUESTION))
+            check(4, "continue (buttons) and /resume N, with the history", ok_button and ok_n,
+                  f"button: {len(history)} bubbles, /resume 1: {len(history_n)} bubbles")
+
+            # 6. the lesson is saved and opens inside the app
+            click_in_card(page, UI["approve"])
+            wait_card_title(page, titles["structure"])
+            click_in_card(page, UI["approve"])
+            modal_answer(page, UI["no"])  # the browser check
+            wait_card_title(page, titles["review"])
+            click_in_card(page, UI["approve"])
+            modal_answer(page, UI["yes"])  # write the files
+            saved = page.locator(".bubble.success").last
+            expect(saved).to_be_visible(timeout=TIMEOUT)
+            expect(page.locator(".status")).to_have_text(UI["status_idle"], timeout=TIMEOUT)
+            snap(page, "10_lesson_saved")
+            saved.get_by_role("button").click()
+            frame = page.get_by_role("dialog").locator("iframe").first
+            expect(frame).to_be_visible(timeout=TIMEOUT)
+            page.wait_for_timeout(1500)
+            snap(page, "11_lesson_open_in_app")
+            check(6, "the lesson is saved and opens in the app", True)
+            page.get_by_role("button", name=UI["close"]).click()
+
+            # 5. "create summary" makes a real summary
+            with page.expect_download() as download:
+                page.get_by_role("button", name=UI["summary"], exact=True).click()
+            target = out / "summary.txt"
+            download.value.save_as(str(target))
+            text = target.read_text(encoding="utf-8")
+            snap(page, "12_summary_downloaded")
+            parts = [he("summary.request_title"), he("summary.topics_title"), he("summary.gates_title"),
+                     he("summary.result_title"), he("summary.technical_title"), CHANGE_1]
+            missing = [x for x in parts if x not in text]
+            check(5, "create summary makes a real summary", not missing, f"{len(missing)} sections missing")
+        except Exception as e:  # noqa: BLE001 - record the failure with a screenshot
+            snap(page, "99_failure")
+            check(0, "run stopped", False, f"{type(e).__name__}: {str(e)[:300]}")
+        finally:
+            browser.close()
+    (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0 if len(results) == 6 and all(r["ok"] for r in results) else 1
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8800")
+    parser.add_argument("--acceptance", action="store_true", help="the rc3 acceptance list (rc3/, results.json)")
     args = parser.parse_args()
+    if args.acceptance:
+        raise SystemExit(acceptance(args.url))
     OUT.mkdir(parents=True, exist_ok=True)
     titles = json.loads((ROOT / "agent" / "assets" / "messages_he.json").read_text(encoding="utf-8"))["desktop"]["gate"]["titles"]
 
