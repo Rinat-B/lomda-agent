@@ -210,7 +210,10 @@ def build_report(state: dict, usage: list, source_label, elapsed_minutes: int | 
     lines += ["", msg("report.fixed_title"), ""]
     if fixed:
         for f in sorted(fixed, key=lambda f: (f.get("screen") or 0)):
-            if f.get("screen"):
+            if f.get("fixed_round") == "code" and f.get("screen"):  # set in code (colon_list_intros)
+                lines.append(msg("report.fixed_item_code", screen=f["screen"], category=_category(f["category"]),
+                                 problem=_one_line(f.get("problem"))))
+            elif f.get("screen"):
                 lines.append(msg("report.fixed_item", screen=f["screen"], category=_category(f["category"]),
                                  round=f.get("fixed_round") or "-", problem=_one_line(f.get("problem"))))
             else:  # a finding on the whole lesson (no screen)

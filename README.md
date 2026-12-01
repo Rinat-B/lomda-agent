@@ -195,6 +195,14 @@ money even with free models (about $0.007 each). Free models also hit rate limit
 hours; the agent waits and falls back, and a check that could not run is reported, never
 counted as passed.
 
+**Long runs at busy hours (free profile).** When the free models are busy, every 429 means a
+wait and a fallback, so a run can take hours instead of tens of minutes: the 8-screen compliance
+lesson from a gov.il document took 225 minutes (from loading the file to saving) on 29.11.2026 for
+19 calls, and its model checks all hit 429 at the end (see
+[evals/results/README.md](evals/results/README.md#real-document-from-the-web)). Run free lessons
+outside the busy evening hours, add credit for the 1000-a-day limit, or use `balanced` for a lesson
+you need now. A run that stops can be continued with `/resume`.
+
 ## Evals
 
 Three evals plus an acceptance test for the checkers, all in [evals/](evals/); results and how

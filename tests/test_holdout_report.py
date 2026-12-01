@@ -122,3 +122,13 @@ def test_list_intros_of_four_words_or_more_get_a_colon_in_code():
     assert any(f.evidence == "כל עובד" for f in after)
     first = next(b for b in screens[0]["blocks"] if b["type"] == "paragraph")
     assert first["text"].endswith(":")
+
+
+def test_a_list_intro_fixed_in_code_says_so():
+    """examples/internet_compliance (evals/rebuild_example.py): a colon set in code, not in a review round."""
+    data, lesson = load("service", "findings"), load("service", "lesson")
+    finding = {"id": "F99", "check": "list_intro", "category": "list_intro", "screen": 2, "status": "fixed",
+               "fixed_round": "code", "problem": "intro"}
+    report = build_report({"lesson": lesson, "findings": data["findings"] + [finding]}, [], lambda loc: "src")
+    assert msg("report.fixed_item_code", screen=2, category=msg("report.category.list_intro"), problem="intro") \
+        in report

@@ -201,6 +201,40 @@ professional" is drawn from "connected to the network's security center".
 The number of key points depends on how finely the small model splits the source (19 to 55 for the same deck in
 different extractions), so coverage percentages are comparable within one report, not between runs.
 
+## Real document from the web
+
+(בדיקה על מסמך אמיתי מהאינטרנט.) A compliance lesson built by the content owner in the installed desktop app
+on 29.11.2026, from a real public document downloaded from gov.il (`collection of id.pdf`: guidance on
+collecting ID numbers and ID copies). The lesson with a report rebuilt after the 1.12 fixes:
+[examples/internet_compliance](../../examples/internet_compliance) (`evals/rebuild_example.py`, no model calls).
+
+| | |
+| --- | --- |
+| profile | free, $0 |
+| screens | 8 |
+| model calls | 19 (plus the checks that hit 429, which are not counted as calls) |
+| time | 225 minutes, from loading the file to saving, including the waits for busy free models and the gates |
+| coverage | 20 of 28 key points (71%) |
+| findings | 33: 29 fixed (8 of them list intros fixed in code after the run, see below), 4 open |
+| manual check | the owner read the lesson against the PDF: no factual errors |
+
+What this run found, and what was fixed (`docs/dev_log/fixes_dec1_log.md`):
+
+- **All 9 model checks failed with 429** at the end of the run (Hebrew, grounding, illustrations, pedagogy,
+  diagram, three question checks, illustration logic), and gate 3 did not say so before approval. Now the
+  check falls back to a checker of the writer's family (marked "less independent"), and when no model
+  answers, gate 3 opens with a warning that names the checks that did not run. The report lists them as
+  not run, never as passed. Rerunning the checks on the free models for the example was tried twice on
+  2.12 at night; both hit 429 again, so the example keeps them as not run.
+- **8 list intros stayed open** (a paragraph before a list without its colon, which the free writers did not
+  fix in two rounds). A paragraph of 4 words or more now gets its colon in code; a shorter fragment stays a
+  finding. In the example all 8 are fixed in code.
+- **English reached the report**: an illustration removed with `not_possible: The screen text lists...`. The
+  writer now gives its reason in Hebrew, and every English note on its way to the report or the UI is shown
+  in Hebrew (`agent/display_he.py`).
+- **Long run**: 225 minutes for 19 calls, almost all of it waiting for busy free models in the evening. The
+  README now says so under the free-model limits.
+
 ## Desktop app (track B): the UI against the fake model
 
 The desktop app is built (see [desktop/README.md](../../desktop/README.md)). Its check runs no model:
@@ -209,6 +243,9 @@ model) through a whole lesson: a file added, the type gate, the clarifying quest
 gate 1, a motif choice and a cancelled "back" at gate 2, the browser-check dialog, gate 3 with the preview,
 saving, opening the lesson in the app, the summary download, help, a wrong key in Settings, the profile switch,
 resume and a narrow window. The 19 screenshots and the downloaded summary are in [desktop/](desktop/).
+For v1.0.0-rc3, `screenshots.py --acceptance` checks six things the owner asked for (chat bubbles for every
+answer, a dropped file to gate 1, the change notes, resume with the history, the summary, the saved lesson):
+6/6 passed, see [desktop/rc3/README.md](desktop/rc3/README.md).
 `tests/test_api.py` covers the same flow through the API (16 tests, part of the pytest suite).
 
 ## Day 10: real run with the new checks
