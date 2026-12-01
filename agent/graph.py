@@ -103,7 +103,8 @@ def build_graph(checkpointer=None):
     graph.add_edge("topic_map", "gate_topics")
     graph.add_conditional_edges(
         "gate_topics", route_after_gate_topics,
-        {"topic_map": "topic_map", "gate_topics": "gate_topics", "plan_structure": "plan_structure"},
+        {"topic_map": "topic_map", "gate_topics": "gate_topics", "plan_structure": "plan_structure",
+         "research": "research"},
     )
     graph.add_edge("plan_structure", "gate_structure")
     graph.add_conditional_edges(

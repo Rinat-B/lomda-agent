@@ -492,7 +492,7 @@ def test_no_edge_bypasses_a_gate():
     assert successors("topic_map") == {"gate_topics"}
     assert successors("plan_structure") == {"gate_structure"}
     # A gate goes back (change), to itself (question answered), or on (approved).
-    assert successors("gate_topics") == {"topic_map", "gate_topics", "plan_structure"}
+    assert successors("gate_topics") == {"topic_map", "gate_topics", "plan_structure", "research"}  # research: after [Y/N] at the gate
     assert successors("gate_structure") == {"plan_structure", "gate_structure", "write_lesson"}
     assert successors("gate_type") == {"gate_type", "clarify"}  # a question stays at the gate
     assert successors("clarify") == {"research", "topic_map"}  # research: training only

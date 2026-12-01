@@ -4,6 +4,8 @@ Run by evals/conversation_eval.py too; the results table is in evals/results/REA
 1. "Build a lesson of 5 screens", a question in the middle, then back to the topics with a change.
 2. Cancel at a gate, close the program, /resume and finish.
 3. A change after saving ("on screen 2 replace the question"): only that screen, a new version.
+4. A request for web material at gate 1 (training): [Y/N], a focused search, and a note on what changed
+   (tests/test_research_request.py, run here as part of the scenarios).
 """
 
 from pathlib import Path
@@ -91,3 +93,11 @@ def test_scenario_3_a_change_after_saving(world, output):
     changed = [n for n, (a, b) in enumerate(zip(first["lesson"]["screens"], second["lesson"]["screens"]), 1) if a != b]
     assert changed in ([2], [])  # only screen 2 may change (the fake writer may return the same text)
     assert [f["screen"] for f in second["findings"] if f["check"] == "owner"] == [2]
+
+
+def test_scenario_4_web_material_requested_at_gate_1(monkeypatch, tmp_path, output):
+    from tests.test_research_request import ASK, run as run_request, setup as setup_request
+
+    session, model, searches = setup_request(monkeypatch, tmp_path, found=True)
+    state, log = run_request(session, {"topics": [ASK, "Y"]})
+    assert any(t["name"] == "WEB TOPIC" for t in state["topic_map"]) and state["lesson"]

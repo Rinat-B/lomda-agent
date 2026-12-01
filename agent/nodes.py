@@ -252,7 +252,10 @@ class AgentState(TypedDict, total=False):
     reasons: dict | None  # the agent's reasons: {"type": "..."}; topics and screens carry their own "reason"
     screens_note: dict | None  # the requested number of screens could not be met as asked (shown at gate 2)
     coverage_matches: dict | None  # key point -> a lesson quote the small model found (verified in code)
-    pending: dict | None  # a proposal the owner confirms at the gate: {"kind": "back" | "cancel", ...}
+    pending: dict | None  # a proposal the owner confirms at the gate: {"kind": "back" | "cancel" | "research", ...}
+    research_focus: str | None  # what the owner asked to search for at gate 1 (then research runs again)
+    focus_facts: list[str] | None  # ids of the verified facts the owner's search found (they may shape the map)
+    change_note: str | None  # what the last change did, said at the gate (or why nothing changed)
     clarified: bool | None  # the clarification question was asked (or not needed) in this run
     suggestions: list[dict] | None  # the agent's suggestions {"when", "text", "reason", "answer"} (report.md)
     research_wide: bool | None  # the owner accepted a wider web search (thin material, training)
@@ -802,13 +805,23 @@ def research(state: AgentState, config: RunnableConfig) -> dict:
             return result
         raise error or RuntimeError("no writer model")
 
+    focus = state.get("research_focus")
     config_research = None
-    if state.get("research_wide"):  # the owner accepted a wider search (thin material)
+    if focus:  # the owner's own request at gate 1: one idea, a couple of searches, no gap round
+        from agent.research import research_config
+
+        subject = f"{focus}\n\n(background: {subject})"
+        config_research = {**research_config(), "open_ideas": 1, "gap_ideas": 0, "max_searches": FOCUS_SEARCHES,
+                           "searches_per_idea": FOCUS_SEARCHES}
+    elif state.get("research_wide"):  # the owner accepted a wider search (thin material)
         from agent.conversation import settings
         from agent.research import research_config
 
         config_research = {**research_config(), "open_ideas": settings()["wide_research_ideas"]}
     run = run_research(subject, material, small, search, config=config_research)
+    earlier = list(state.get("web_facts") or []) if focus else []
+    for i, f in enumerate(run.facts, len(earlier) + 1):  # ids continue after the facts found before
+        f["id"] = f"W{i}"
     verified = [f for f in run.facts if f["status"] == VERIFIED]
     log(msg("research.done", searches=run.searches, verified=len(verified),
             unverified=sum(f["status"] not in (VERIFIED, REJECTED) for f in run.facts),
@@ -817,7 +830,18 @@ def research(state: AgentState, config: RunnableConfig) -> dict:
         known = {json.dumps(c["locator"], sort_keys=True) for c in index.chunks}
         index.rebuild(index.chunks + [c for c in map(fact_chunk, verified)
                                       if json.dumps(c["locator"], sort_keys=True) not in known])
+    if focus:
+        before = state.get("research") or {}
+        return {"web_facts": earlier + run.facts, "research_focus": None,
+                "focus_facts": [f["id"] for f in verified],
+                "research": {"searches": before.get("searches", 0) + run.searches,
+                             "ideas": (before.get("ideas") or []) + run.ideas,
+                             "notes": (before.get("notes") or []) + run.notes},
+                "change_note": None if verified else msg("gate.research.nothing_found", focus=focus)}
     return {"web_facts": run.facts, "research": {"searches": run.searches, "ideas": run.ideas, "notes": run.notes}}
+
+
+FOCUS_SEARCHES = 2  # searches for one request of the owner at gate 1
 
 
 WEB_KINDS = ("web", "web_unverified")
@@ -852,7 +876,15 @@ def _with_web_excerpts(excerpts: list[tuple[str, dict]], state: AgentState) -> l
 
 def topic_map(state: AgentState, config: RunnableConfig) -> dict:
     """Build (or revise, after gate feedback) a 4-8 topic map from ALL source chunks."""
+    if state.get("topic_map") and state.get("change_note") and state.get("feedback") is None \
+            and state.get("focus_facts") is not None and not state.get("focus_facts"):
+        return {"gate_answer": None, "focus_facts": None}  # the search found nothing: the map stays, the note says why
     units = _units(config, "topic_map")
+    focus_facts = [f for f in state.get("web_facts") or [] if f["id"] in (state.get("focus_facts") or [])]
+    if focus_facts:  # the owner asked for these at gate 1: they may add or extend a topic
+        from agent.research import fact_chunk
+
+        units = units + build_units([fact_chunk(f) for f in focus_facts])
     lesson_type = _lesson_type(state)
     prefix = msg("topic_map.objective_prefix")
     system = TOPIC_MAP_PROMPT.format(
@@ -865,6 +897,10 @@ def topic_map(state: AgentState, config: RunnableConfig) -> dict:
     extra = "\n".join(x for x in (prompt_lines(state.get("requirements")), topics_hint(state.get("requirements"))) if x)
     if extra:
         user += "\n\n" + extra
+    if focus_facts:
+        user += ("\n\nThe owner asked for material from the web at the review gate, and these verified web "
+                 "facts were found (they are among the source units above, as web pages). Use them: add a topic "
+                 "or extend one where they fit the lesson's subject, citing their unit ids.")
     if state.get("topic_map") and state.get("feedback") is not None:
         feedback = state["feedback"] or "(no comment: propose a different, improved map)"
         user += (
@@ -875,7 +911,38 @@ def topic_map(state: AgentState, config: RunnableConfig) -> dict:
         "topic_map", [SystemMessage(system), HumanMessage(user)], config,
         lambda text: parse_topic_map(text, units, prefix), TOPIC_MAP_ATTEMPTS,
     )
-    return {"topic_map": topics, "feedback": None, "approved": None, "gate_answer": None}
+    note = topics_change_note(state.get("topic_map"), topics, state.get("feedback"), focus_facts)
+    if state.get("change_note") and not focus_facts:  # research found nothing: keep its explanation
+        note = state["change_note"] + ("\n\n" + note if note else "")
+    return {"topic_map": topics, "feedback": None, "approved": None, "gate_answer": None, "change_note": note,
+            "focus_facts": None}
+
+
+def topics_change_note(before: list[dict] | None, after: list[dict], feedback: str | None,
+                       focus_facts: list[dict]) -> str | None:
+    """What the owner's change (or search) did to the map, said at the gate; None for the first map."""
+    if before is None or (feedback is None and not focus_facts):
+        return None
+    old, new = [t["name"] for t in before], [t["name"] for t in after]
+    added = [n for n in new if n not in old]
+    removed = [n for n in old if n not in new]
+    parts = []
+    if focus_facts:
+        parts.append(msg("gate.change.research_found", count=len(focus_facts),
+                         sites=", ".join(sorted({f.get("site", "") for f in focus_facts}))))
+    if added:
+        parts.append(msg("gate.change.added", items=", ".join(added)))
+    if removed:
+        parts.append(msg("gate.change.removed", items=", ".join(removed)))
+    if not added and not removed:
+        reworded = sum(1 for a, b in zip(before, after) if a != b)
+        if old != new and sorted(old) == sorted(new):
+            parts.append(msg("gate.change.reordered"))
+        elif reworded:
+            parts.append(msg("gate.change.reworded", count=reworded))
+        else:
+            parts.append(msg("gate.change.nothing_topics"))
+    return " ".join(parts)
 
 
 def plan_structure(state: AgentState, config: RunnableConfig) -> dict:
@@ -909,7 +976,8 @@ def plan_structure(state: AgentState, config: RunnableConfig) -> dict:
         "plan_structure", [SystemMessage(system), HumanMessage(user)], config,
         lambda text: parse_structure(text, units, topics, lesson_type, screens=target), PLAN_ATTEMPTS,
     )
-    update = {"structure": structure, "feedback": None, "approved": None, "gate_answer": None, "screens_note": note}
+    update = {"structure": structure, "feedback": None, "approved": None, "gate_answer": None, "screens_note": note,
+              "change_note": structure_change_note(state.get("structure"), structure, state.get("feedback"))}
     asked_for_motif = msg("gate.glossary.structure.motif") in (state.get("feedback") or "")
     if not state.get("motif_candidates") or asked_for_motif:
         update["motif_candidates"] = motif_candidates(state, structure, config)
@@ -924,6 +992,20 @@ def motif_reasons_lines(state: dict) -> list[str]:
     reasons = (state.get("reasons") or {}).get("motifs") or [
         c.get("description", "") for c in state.get("motif_candidates") or []]
     return [f"Motif candidate {i}: {r}" for i, r in enumerate(reasons, 1) if r]
+
+
+def structure_change_note(before: dict | None, after: dict, feedback: str | None) -> str | None:
+    """What the owner's change did to the structure, said at gate 2; None for the first plan."""
+    if before is None or feedback is None:
+        return None
+    old, new = before["screens"], after["screens"]
+    if len(old) != len(new):
+        delta = len(new) - len(old)
+        return msg("gate.change.screens", count=len(new), delta=f"{delta:+d}")
+    changed = sum(1 for a, b in zip(old, new) if {k: a.get(k) for k in ("title", "topic", "points", "question_idea",
+                  "illustration", "decision_diagram")} != {k: b.get(k) for k in ("title", "topic", "points",
+                  "question_idea", "illustration", "decision_diagram")})
+    return msg("gate.change.structure_reworded", count=changed) if changed else msg("gate.change.nothing_structure")
 
 
 def motif_candidates(state: AgentState, structure: dict, config: RunnableConfig) -> list[dict]:
@@ -958,17 +1040,20 @@ GATE_CLASSIFY_PROMPT = (
     "lesson) is BACK with that stage as target and the change.\n"
     "STATUS - asks where the work stands, what is done or left, how long, how much it cost so far.\n"
     "CANCEL - wants to stop or drop the lesson work now.\n"
+    "RESEARCH - asks for more material from the internet: to search the web, for facts, examples, "
+    "sources, quotes or a subject that is not in the files. change: what to search for, in the "
+    "reviewer's own words.\n"
     "sure: false when the reply could reasonably mean two of these (for example 'never mind, let's "
     "drop it' may be giving up the lesson or giving up the change and approving); then also give "
     "alternative, the second meaning.\n"
     "Reply with only a JSON object: "
-    '{{"decision": "APPROVE" | "CHANGE" | "QUESTION" | "BACK" | "STATUS" | "CANCEL", '
+    '{{"decision": "APPROVE" | "CHANGE" | "QUESTION" | "BACK" | "STATUS" | "CANCEL" | "RESEARCH", '
     '"target": "<for BACK: topics or structure; otherwise empty>", "change": "<for CHANGE or BACK: '
     'what to change, in the reviewer\'s own language; otherwise empty>", "sure": true or false, '
     '"alternative": "<when not sure: the other decision; otherwise empty>"}}'
 )
 BACK_TARGETS = {"topics": "topics = the topic map (gate 1)", "structure": "structure = the lesson structure (gate 2)"}
-GATE_DECISIONS = ("APPROVE", "CHANGE", "QUESTION", "BACK", "STATUS", "CANCEL")
+GATE_DECISIONS = ("APPROVE", "CHANGE", "QUESTION", "BACK", "STATUS", "CANCEL", "RESEARCH")
 GATE_QUESTION_PROMPT = (
     "You help a reviewer who is approving the {subject} of an e-learning lesson. Answer the "
     "question briefly (one to three sentences) in Hebrew, using only what is given: the {subject} "
@@ -1104,6 +1189,8 @@ def classify_gate_reply(text: str, gate: str, item_text: str, config: RunnableCo
                 if target not in targets:  # nowhere to go back to from here: answer as a question
                     return "back_none", ""
                 return f"back:{target}", change
+            if decision == "RESEARCH":
+                return "research", change or text
             return decision.lower(), (change or text) if decision == "CHANGE" else ""
         messages += [
             AIMessage(result.text),
@@ -1174,6 +1261,9 @@ def _review_gate(gate: str, state: AgentState, config: RunnableConfig, extra: di
             reply = interrupt(request)
             if not isinstance(reply, dict):
                 reply = {"text": str(reply)}
+        elif reply.get("confirmed") and state["pending"].get("kind") == "research":
+            return {"pending": None, "approved": None, "feedback": None, "gate_answer": None,
+                    "research_focus": state["pending"]["focus"]}
         elif "text" not in reply and "approved" not in reply:  # the owner said N to the proposal
             return {"pending": None, "approved": None,
                     "gate_answer": msg(f"gate.{state['pending']['kind']}.declined") + "\n\n" + still_here(gate)}
@@ -1210,6 +1300,17 @@ def _gate_text(gate: str, state: AgentState, config: RunnableConfig, text: str) 
         return {**stay, "gate_answer": answer + "\n\n" + still_here(gate)}
     if decision == "back_none":
         return {**stay, "gate_answer": msg("gate.back.none") + "\n\n" + still_here(gate)}
+    if decision == "research":
+        if _lesson_type(state) != TRAINING:  # compliance: the owner's document is the only source
+            return {**stay, "gate_answer": msg("gate.research.compliance") + "\n\n" + still_here(gate)}
+        if gate != "topics":  # the web shapes the topics: it starts at gate 1
+            return {**stay, "gate_answer": msg("gate.research.go_to_topics") + "\n\n" + still_here(gate)}
+        from agent.research import research_config
+
+        searches = FOCUS_SEARCHES
+        return {**stay, "gate_answer": None, "pending": {
+            "kind": "research", "focus": change, "searches": searches,
+            "cost": round(searches * float(research_config().get("search_cost_usd", 0.007)), 3)}}
     if decision.startswith("unsure:"):
         _, first, second = decision.split(":")
         return {**stay, "gate_answer": msg("gate.unsure", first=msg(f"gate.intent.{first}"),
@@ -1223,9 +1324,16 @@ def _gate_text(gate: str, state: AgentState, config: RunnableConfig, text: str) 
     return _gate_decision({"approved": decision == "approve", "feedback": change})
 
 
+def _with_change_note(state: AgentState, extra: dict | None) -> dict | None:
+    if state.get("change_note"):
+        return {**(extra or {}), "change_note": state["change_note"]}
+    return extra
+
+
 def gate_topics(state: AgentState, config: RunnableConfig) -> dict:
     """Gate 1: approve the topic map (change -> topic_map, approve -> plan_structure)."""
-    update = _review_gate("topics", state, config)
+    update = _review_gate("topics", state, config, extra=_with_change_note(state, None))
+    update["change_note"] = None
     if update.get("approved"):
         say(msg("gate.topics.approved"))  # after interrupt: printed once
         update["approved"] = None  # the structure gate decides the end of this stage
@@ -1245,7 +1353,8 @@ def gate_structure(state: AgentState, config: RunnableConfig) -> dict:
     if candidates:
         extra["motifs"] = candidates
         extra["palette"] = PALETTES[_lesson_type(state)]
-    update = _review_gate("structure", state, config, extra=extra or None)
+    update = _review_gate("structure", state, config, extra=_with_change_note(state, extra or None))
+    update["change_note"] = None
     if update.get("approved"):
         say(msg("gate.structure.approved"))  # after interrupt: printed once
         update["approved"] = None  # the save gate decides the end of this stage
@@ -1850,7 +1959,12 @@ def fix_screens(state: AgentState, config: RunnableConfig) -> dict:
     if not owner:
         pages, notes, rebuilt, page_models = _fix_illustration_logic(state, config, findings, written)
         models += page_models
+    note = None
+    if owner:  # say at gate 3 what the owner's change did
+        note = (msg("gate.change.rewritten", screens=_screens_text(rewritten)) if rewritten
+                else msg("gate.change.nothing_review"))
     return {
+        "change_note": note,
         "written_screens": [written[n] for n in sorted(written)],
         "findings": findings,
         "review_round": round_,
@@ -1953,7 +2067,8 @@ def gate_review(state: AgentState, config: RunnableConfig) -> dict:
     if suggestion:
         summary["suggestion"] = suggestion["text"]
     update = _review_gate("review", state, config,
-                          extra={"summary": summary, "illustrations": state.get("illustrations") or {}})
+                          extra=_with_change_note(state, {"summary": summary, "illustrations": state.get("illustrations") or {}}))
+    update["change_note"] = None
     if suggestion:
         answered = msg("conversation.review_approved") if update.get("approved") else (
             msg("conversation.review_changed") if update.get("feedback") else None)
@@ -2040,6 +2155,8 @@ def _route_after_review(state: AgentState, gate_node: str, redo_node: str, next_
 
 
 def route_after_gate_topics(state: AgentState) -> str:
+    if state.get("research_focus"):  # the owner asked for more from the web (training, confirmed)
+        return "research"
     return _route_after_review(state, "gate_topics", "topic_map", "plan_structure")
 
 

@@ -236,7 +236,11 @@ def ask_proposal(proposal: dict, ask: Callable[[str], str], say: Callable[..., N
     from agent.navigation import GoBack, describe_proposal
 
     kind = proposal["kind"]
-    say(describe_proposal(proposal) if kind == "back" else msg("gate.cancel.title"), style="yellow")
+    if kind == "research":
+        say(msg("gate.research.title", focus=proposal["focus"], searches=proposal["searches"], cost=proposal["cost"]),
+            style="yellow")
+    else:
+        say(describe_proposal(proposal) if kind == "back" else msg("gate.cancel.title"), style="yellow")
     for _ in range(3):
         decision = parse_decision(_read(ask, msg(f"gate.{kind}.ask")))
         if decision is not None and decision.explicit:
@@ -244,6 +248,8 @@ def ask_proposal(proposal: dict, ask: Callable[[str], str], say: Callable[..., N
                 return {"declined": True}
             if kind == "back":
                 raise GoBack(proposal["target"], proposal.get("change") or "")
+            if kind == "research":
+                return {"confirmed": True}
             return {"cancelled": True}
         say(msg("gate.proposal_again"), style="yellow")
     return {"declined": True}
@@ -286,6 +292,8 @@ def ask_review_gate(request: dict, ask: Callable[[str], str], show: Callable[[st
     gate = request["gate"]
     if request.get("confirm"):
         return ask_proposal(request["confirm"], ask, say)
+    if request.get("change_note"):  # what the last change did (or why nothing changed), before the item
+        say(request["change_note"], style="green")
     if request.get("answer"):
         show(request["answer"])  # the item is unchanged; it is already on screen
     elif gate == "structure":
