@@ -393,6 +393,26 @@ def check_list_intros(lesson: dict) -> list[Finding]:
     return out
 
 
+def colon_list_intros(screens: list[dict]) -> tuple[list[dict], int]:
+    """(screens, how many fixed): a paragraph of at least LIST_INTRO_MIN_WORDS words right before a list
+    ends with a colon, set in code (free writers often did not fix it); a shorter fragment is left for
+    the list_intro finding, because only a rewrite can turn it into a sentence."""
+    fixed = 0
+    out = []
+    for screen in screens:
+        blocks = [dict(b) for b in screen["blocks"]]
+        for block, after in zip(blocks, blocks[1:]):
+            if block["type"] != "paragraph" or after["type"] != "list":
+                continue
+            text = " ".join(str(block.get("text") or "").split())
+            if text.endswith(":") or len(re.findall(r"\S+", text)) < LIST_INTRO_MIN_WORDS:
+                continue
+            block["text"] = text.rstrip(" .,;-–—") + ":"
+            fixed += 1
+        out.append({**screen, "blocks": blocks})
+    return out, fixed
+
+
 CODE_CHECKS: dict[str, Callable[[dict], list[Finding]]] = {
     "answer_length": check_answer_length,
     "diagrams": check_diagrams,

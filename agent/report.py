@@ -5,6 +5,7 @@ import re
 from datetime import date
 
 from agent.evaluation import COVERAGE_THRESHOLD, MAX_FIX_ROUNDS, coverage_summary
+from agent.display_he import note_he
 from agent.messages import msg, msg_or_none
 
 REPORT_FILE = "report.md"
@@ -79,7 +80,7 @@ def illustration_lines(state: dict) -> list[str]:
         lines.append(msg("report.illustration_item", screen=n.get("screen") or "-", title=n.get("title") or file,
                          status=status, check=check))
         for reason in ([n["reason"]] if n.get("reason") and n.get("status") != "built" else []) + (n.get("problems") or [])[:3]:
-            lines.append(msg("report.illustration_reason", reason=_one_line(reason)[:200]))
+            lines.append(msg("report.illustration_reason", reason=_one_line(note_he(reason))[:200]))
     return lines
 
 

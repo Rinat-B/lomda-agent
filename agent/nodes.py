@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.types import interrupt
 
 from agent.console import log, say
+from agent.display_he import note_he
 from agent.errors import ModelsBusyError, NodeError
 from agent.guards import SOURCE_DATA_RULE, chunk_text_for_prompt, wrap_sources
 from agent.lesson_schema import PALETTES
@@ -1399,9 +1400,12 @@ def assemble_lesson_node(state: AgentState, config: RunnableConfig) -> dict:
     """Assemble and validate lesson.json, and pick the output folder for write_files."""
     from agent.persistence import unique_output_folder
 
+    from agent.checkers import colon_list_intros
+
+    written, _ = colon_list_intros(state["written_screens"])  # list intros end with a colon, in code
     try:
         lesson = assemble_lesson(
-            state["written_screens"], _lesson_type(state), state.get("lesson_title") or "",
+            written, _lesson_type(state), state.get("lesson_title") or "",
             state.get("lesson_summary") or [],
         )
     except ValueError as e:
@@ -1414,7 +1418,7 @@ def assemble_lesson_node(state: AgentState, config: RunnableConfig) -> dict:
                                           "svg": clean_svg(state["motif"]["svg"])[0]}}
         except UnsafeSvg:
             pass  # no motif rather than an unsafe one
-    update: dict = {"lesson": lesson}
+    update: dict = {"lesson": lesson, "written_screens": written}
     if not state.get("output_folder"):
         index = _index(config)
         first_file = index.chunks[0]["locator"]["file"] if index is not None and index.chunks else "lesson"
@@ -1557,7 +1561,7 @@ def browser_check(state: AgentState, config: RunnableConfig) -> dict:
                 problems = again
         pages.pop(file)  # still failing: the player shows the static description
         notes.setdefault(file, {}).update(check="failed", problems=problems[:6], status="static")
-        log(msg("illustrations.check_failed", file=file, problems="; ".join(problems[:2])))
+        log(msg("illustrations.check_failed", file=file, problems="; ".join(note_he(x) for x in problems[:2])))
     for file in results:
         if file not in failed:
             notes.setdefault(file, {})["check"] = "passed"
@@ -1928,11 +1932,14 @@ def review_summary(state: AgentState) -> dict:
         "open": [{"screen": f.get("screen"), "problem": f.get("problem", "")}
                  for f in findings if f["status"] == "open"]
         + [{"screen": n.get("screen"), "problem": msg("illustrations.failed_open", title=n.get("title", ""),
-                                                      problems="; ".join((n.get("problems") or [])[:2]))}
+                                                      problems="; ".join(note_he(x) for x in (n.get("problems") or [])[:2]))}
            for n in (state.get("illustration_notes") or {}).values() if n.get("check") == "failed"],
         "coverage": coverage_summary(state.get("key_points"), state["lesson"], state.get("coverage_matches")),
         "budget_stop": (state.get("review") or {}).get("budget_stop"),
         "cost_stop": state.get("cost_stop"),
+        # checks that did not run (no model answered) and checks run on the writer's own family
+        "failed_checks": sorted((state.get("review") or {}).get("failed") or {}),
+        "same_family": (state.get("review") or {}).get("same_family"),
     }
 
 

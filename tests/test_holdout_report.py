@@ -108,3 +108,17 @@ def test_points_about_the_training_itself_are_dropped():
     assert not about_the_training("יש להשיב להודעה שהושארה תוך שעתיים עבודה.")
     reply = '{"points": [{"text": "ההדרכה נמשכת 45 דקות", "source": "s"}, {"text": "מעדכנים בדקה ה-15", "source": "s"}]}'
     assert [p["text"] for p in parse_key_points(reply)] == ["מעדכנים בדקה ה-15"]
+
+
+def test_list_intros_of_four_words_or_more_get_a_colon_in_code():
+    from agent.checkers import check_list_intros, colon_list_intros
+
+    lesson = load("privacy", "lesson")
+    before = check_list_intros(lesson)
+    screens, fixed = colon_list_intros(lesson["screens"])
+    after = check_list_intros({**lesson, "screens": screens})
+    assert fixed > 0 and len(after) < len(before)
+    assert all(len(f.evidence.split()) < 4 for f in after)  # only short fragments ("כל עובד") stay findings
+    assert any(f.evidence == "כל עובד" for f in after)
+    first = next(b for b in screens[0]["blocks"] if b["type"] == "paragraph")
+    assert first["text"].endswith(":")

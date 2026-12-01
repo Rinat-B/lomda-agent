@@ -55,7 +55,7 @@ BUILD_PROMPT = (
     "height of about {height} px. Use these colours: {palette}. Show the result in text too (an "
     "aria-live region), not only as a drawing.\n"
     "If the description cannot become a real interaction where the learner acts and sees a result "
-    f"(for example it only shows a card or a list), reply with only {NOT_POSSIBLE}: <short English reason>. "
+    f"(for example it only shows a card or a list), reply with only {NOT_POSSIBLE}: <short Hebrew reason>. "
     "Otherwise reply with only the HTML file, starting with <!doctype html>."
 )
 

@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from agent.display_he import note_he
 from agent.messages import msg, msg_list
 
 _FIRST_WORD = re.compile(r"^\s*([^\s,:;.\-]+)[\s,:;.\-]*(.*)$", re.DOTALL)
@@ -165,8 +166,15 @@ OPEN_FINDINGS_SHOWN = 8
 
 def format_review(summary: dict) -> str:
     """Gate 3: the lesson's title, review counts, coverage and the open findings."""
-    lines = [
-        msg("gate.review.title", title=summary["title"]), "",
+    from agent.report import check_label
+
+    lines = [msg("gate.review.title", title=summary["title"]), ""]
+    if summary.get("failed_checks"):  # said first and loudly: the owner must not approve unaware
+        labels = ", ".join(check_label(c) for c in summary["failed_checks"])
+        lines += [msg("gate.review.checks_not_run", count=len(summary["failed_checks"]), checks=labels), ""]
+    if summary.get("same_family"):
+        lines += [msg("gate.review.less_independent", families=", ".join(summary["same_family"])), ""]
+    lines += [
         msg("gate.review.summary", type=msg(f"lesson_types.{summary['lesson_type']}"), screens=summary["screens"],
             rounds=summary["rounds"], found=summary["found"], fixed=summary["fixed"], open=len(summary["open"])),
     ]
@@ -199,7 +207,7 @@ def format_review(summary: dict) -> str:
 def format_unverified(facts: list[dict]) -> str:
     """Gate 2: web facts without a verified source, numbered, with the warning."""
     lines = [msg("gate.structure.unverified_title"), "", msg("gate.structure.unverified_note"), ""]
-    lines += [msg("gate.structure.unverified_item", number=i, fact=f["fact"], reason=f.get("reason") or "-")
+    lines += [msg("gate.structure.unverified_item", number=i, fact=f["fact"], reason=note_he(f.get("reason") or "") or "-")
               for i, f in enumerate(facts, 1)]
     return "\n".join(lines)
 
