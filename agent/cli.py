@@ -179,16 +179,23 @@ def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = a
             if not snapshot.interrupts:
                 break
             paused_node = snapshot.next[0] if snapshot.next else None
+            request = snapshot.interrupts[0].value if isinstance(snapshot.interrupts[0].value, dict) else {}
+            gate = request.get("gate", "")
+            if request.get("change_note"):  # what the agent did about the last change (for /summary)
+                session.history.append({"kind": "change_note", "gate": gate, "text": request["change_note"]})
             try:
                 resume = ask_gate(snapshot.interrupts[0].value, ask_fn, show_markdown, say,
                                   preview=preview_lesson, say_path=say_path, motif_preview=preview_motifs)
             except GoBack as back:  # confirmed: fork the thread at the earlier gate (agent/navigation.py)
                 from agent.navigation import go_back
 
+                session.history.append({"kind": "gate_reply", "gate": gate, "decision": "back", "target": back.target,
+                                        **({"change": back.change} if back.change else {})})
                 say(msg(f"gate.back.going.{back.target}"))
                 stream_until_pause(graph, None, go_back(graph, config, back.target, back.change))
                 continue
             stream_until_pause(graph, Command(resume=resume), config, resumed_node=paused_node)
+            record_gate_reply(session, graph, config, gate, resume)
             if isinstance(resume, dict) and resume.get("cancelled"):
                 say(msg("gate.cancel.done"), style="yellow")
                 break
@@ -336,6 +343,25 @@ def handle_busy(busy, session: Session, graph, ask_fn: Callable[[str], str] = as
 
 
 BUSY_WAIT_MINUTES = 3
+
+
+def record_gate_reply(session: Session, graph, config: dict, gate: str, resume) -> None:
+    """The owner's answer at a gate, and the agent's answer to a question, for /summary."""
+    from agent.summary import gate_reply_event
+
+    if isinstance(resume, dict) and resume.get("text"):
+        values = graph.get_state(config).values
+        if values.get("gate_answer"):  # a question (or status): the gate answered and stayed
+            session.history.append({"kind": "gate_reply", "gate": gate, "question": resume["text"]})
+            session.history.append({"kind": "gate_answer", "gate": gate, "text": values["gate_answer"]})
+            return
+        if values.get("pending"):  # a proposal the owner confirms next (back, cancel, research)
+            return
+        session.history.append({"kind": "gate_reply", "gate": gate, "change": resume["text"]})
+        return
+    event = gate_reply_event(gate, resume)
+    if event:
+        session.history.append(event)
 
 
 def open_run(session: Session, graph) -> str | None:

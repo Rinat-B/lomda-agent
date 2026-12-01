@@ -199,7 +199,11 @@ def create_app(runtime: Runtime) -> FastAPI:
         if not session.history and not session.files and not session.usage:
             return _error(404, "summary_empty")
         name = f"summary-{datetime.now():%Y-%m-%d-%H%M}.txt"
-        return Response(build_summary(session).encode("utf-8"), media_type="text/plain; charset=utf-8",
+        try:
+            state = runtime.graph.get_state({"configurable": {"thread_id": session.thread_id}}).values or None
+        except Exception:  # noqa: BLE001 - no checkpoint yet
+            state = None
+        return Response(build_summary(session, state).encode("utf-8"), media_type="text/plain; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/api/mcp")

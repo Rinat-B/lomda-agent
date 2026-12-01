@@ -328,7 +328,7 @@ class CommandHandler:
             return False
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(build_summary(self.session), encoding="utf-8")
+            path.write_text(build_summary(self.session, self._last_state()), encoding="utf-8")
         except OSError as e:
             self.out(msg("commands.summary.failed", error=str(e)), style="yellow")
             return False
@@ -374,6 +374,16 @@ class CommandHandler:
         llm.set_profile(wanted)
         self.out(msg("commands.model.switched", profile=wanted), style="green")
         return True
+
+    def _last_state(self) -> dict | None:
+        """This conversation's last graph state (type, topics, findings) for /summary."""
+        if self.graph is None:
+            return None
+        try:
+            values = self.graph.get_state({"configurable": {"thread_id": self.session.thread_id}}).values
+        except Exception:  # noqa: BLE001 - no checkpoint yet
+            return None
+        return values or None
 
     def cost(self) -> None:
         if not self.session.usage:
