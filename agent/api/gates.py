@@ -17,7 +17,7 @@ from agent.messages import msg, msg_or_none
 from agent.navigation import ALLOWED, GoBack, back_proposal, describe_proposal
 
 REVIEW_GATES = ("topics", "structure", "review")
-YESNO_GATES = ("write_files", "save", "browser_check", "cost_cap")
+YESNO_GATES = ("write_files", "save", "browser_check", "cost_cap", "package")
 ACTIONS = ("approve", "change", "ask", "back", "yes", "no", "pause", "text", "choice")
 FILES_CHOICES = ("1", "2")
 BUSY_CHOICES = ("1", "2", "3")
@@ -51,6 +51,9 @@ def item_markdown(request: dict) -> str:
     gate = request.get("gate")
     if request.get("confirm"):
         proposal = request["confirm"]
+        if proposal.get("kind") == "package":
+            return msg("package.offer", focus=proposal.get("focus", ""), searches=proposal.get("searches", 0),
+                       cost=proposal.get("cost", 0))
         if proposal.get("kind") == "research":
             return msg("gate.research.title", focus=proposal.get("focus", ""), searches=proposal.get("searches", 0),
                        cost=proposal.get("cost", 0))
@@ -75,6 +78,10 @@ def item_markdown(request: dict) -> str:
     if gate == "browser_check":
         files = "\n".join(msg('gate.browser_check.file', name=f"`{n}`").strip() for n in request.get("files", []))
         return _lines(msg("gate.browser_check.title"), files)
+    if gate == "package":
+        from agent.source_package import format_package
+
+        return format_package(request)
     if gate == "cost_cap":
         return _lines(msg("cost_cap.title", cap=request["cap"]),
                       msg("cost_cap.spent", spent=request["spent"], node=request["node"], estimate=request["estimate"]),
@@ -135,6 +142,8 @@ def _cli_prompt(request: dict) -> str:
         return msg("gate.browser_check.ask", count=len(request.get("files", [])))
     if gate == "cost_cap":
         return msg("cost_cap.ask")
+    if gate == "package":
+        return msg("package.ask")
     return msg(f"gate.{gate}.ask")
 
 
@@ -315,7 +324,7 @@ class ApiGates:
             proposal = request["confirm"]
             if proposal.get("kind") == "back":
                 raise GoBack(proposal["target"], proposal.get("change") or "")
-            if proposal.get("kind") == "research":
+            if proposal.get("kind") in ("research", "package"):
                 return {"confirmed": True}
             return {"cancelled": True}
         if kind == "yesno":

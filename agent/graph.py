@@ -31,6 +31,9 @@ calls would cross the run's MAX_COST_USD (agent/cost_cap.py).
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
+from agent.source_package import (gate_package, package_offer, package_research, package_type,
+                                   route_after_package_offer, route_after_package_research,
+                                   route_after_package_type)
 from agent.nodes import (
     AgentState,
     answer,
@@ -89,11 +92,23 @@ def build_graph(checkpointer=None):
     graph.add_node("gate_review", scoped(gate_review))
     graph.add_node("write_files", scoped(write_files))
 
+    graph.add_node("package_type", package_type)
+    graph.add_node("package_offer", package_offer)
+    graph.add_node("package_research", scoped(cost_guarded("package_research", package_research)))
+    graph.add_node("gate_package", gate_package)
+
     graph.add_edge(START, "scope_check")
     graph.add_conditional_edges(
         "scope_check", route_after_scope_check,
-        {"answer": "answer", "classify_type": "classify_type", "edit_lesson": "edit_lesson", "end": END},
+        {"answer": "answer", "classify_type": "classify_type", "edit_lesson": "edit_lesson",
+         "package_type": "package_type", "end": END},
     )
+    graph.add_conditional_edges("package_type", route_after_package_type, {"package_offer": "package_offer", "end": END})
+    graph.add_conditional_edges("package_offer", route_after_package_offer,
+                                {"package_research": "package_research", "end": END})
+    graph.add_conditional_edges("package_research", route_after_package_research,
+                                {"gate_package": "gate_package", "end": END})
+    graph.add_edge("gate_package", END)
     graph.add_edge("answer", END)
     graph.add_edge("edit_lesson", "fix_screens")
     graph.add_edge("classify_type", "gate_type")

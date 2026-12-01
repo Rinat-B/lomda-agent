@@ -86,6 +86,7 @@ INTENT_BUILD = "build_lesson"
 INTENT_OUT = "out_of_scope"
 INTENT_NEEDS_FILES = "needs_files"  # build_lesson with no files in the session
 INTENT_EDIT = "edit_lesson"  # change the lesson saved earlier in this conversation
+INTENT_PACKAGE = "source_package"  # build_lesson with no files: verified web facts first (agent/source_package.py)
 # What a saved lesson brings to an edit in the next message (the previous run's state).
 PREVIOUS_LESSON_KEYS = ("lesson_type", "topic_map", "structure", "written_screens", "written_groups", "lesson_title",
                         "lesson_summary", "lesson", "writer_models", "findings", "review_round", "key_points",
@@ -256,6 +257,9 @@ class AgentState(TypedDict, total=False):
     research_focus: str | None  # what the owner asked to search for at gate 1 (then research runs again)
     focus_facts: list[str] | None  # ids of the verified facts the owner's search found (they may shape the map)
     change_note: str | None  # what the last change did, said at the gate (or why nothing changed)
+    package: dict | None  # no file (agent/source_package.py): type, confirmed, verified facts, searches
+    package_research: dict | None  # the research config of a source package (set for that one call)
+    source_package_file: str | None  # the approved package's Markdown file; agent.cli adds it and builds
     clarified: bool | None  # the clarification question was asked (or not needed) in this run
     suggestions: list[dict] | None  # the agent's suggestions {"when", "text", "reason", "answer"} (report.md)
     research_wide: bool | None  # the owner accepted a wider web search (thin material, training)
@@ -443,8 +447,8 @@ def scope_check(state: AgentState, config: RunnableConfig) -> dict:
         return {"intent": INTENT_EDIT}
     if intent == INTENT_OUT:
         return {"intent": intent, "answer": msg("graph.out_of_scope")}
-    if intent == INTENT_BUILD and index is None:
-        return {"intent": INTENT_NEEDS_FILES, "answer": msg("scope.need_files")}
+    if intent == INTENT_BUILD and index is None:  # no file: a source package from the web (training)
+        return {"intent": INTENT_PACKAGE}
     return {"intent": intent}
 
 
@@ -813,6 +817,8 @@ def research(state: AgentState, config: RunnableConfig) -> dict:
         subject = f"{focus}\n\n(background: {subject})"
         config_research = {**research_config(), "open_ideas": 1, "gap_ideas": 0, "max_searches": FOCUS_SEARCHES,
                            "searches_per_idea": FOCUS_SEARCHES}
+    elif state.get("package_research"):  # no file: the request is the whole subject (agent/source_package.py)
+        config_research = state["package_research"]
     elif state.get("research_wide"):  # the owner accepted a wider search (thin material)
         from agent.conversation import settings
         from agent.research import research_config
@@ -2126,6 +2132,8 @@ def route_after_scope_check(state: AgentState) -> str:
         return "classify_type"
     if intent == INTENT_EDIT:
         return "edit_lesson"
+    if intent == INTENT_PACKAGE:
+        return "package_type"
     return "end"  # out_of_scope, or build_lesson without files (message already set)
 
 

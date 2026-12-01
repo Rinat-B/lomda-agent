@@ -21,7 +21,8 @@ from agent.messages import msg
 
 ANSWER_CHARS = 300
 FINDINGS_SHOWN = 8
-GATES = ("type", "clarify", "topics", "structure", "review", "write_files", "browser_check", "cost_cap")
+GATES = ("type", "clarify", "topics", "structure", "review", "write_files", "browser_check", "cost_cap", "package",
+         "package_offer")
 
 
 def default_path(base: Path) -> Path:

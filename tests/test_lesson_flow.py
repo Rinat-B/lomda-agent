@@ -70,11 +70,13 @@ def test_classify_intent(reply, intent):
     assert nodes.classify_intent(reply) == intent
 
 
-def test_build_lesson_without_files_asks_for_add(monkeypatch):
+def test_build_lesson_without_files_goes_to_the_source_package(monkeypatch):
+    """No file: a source package from the web (training) or a request for the document (compliance);
+    tests/test_source_package.py runs both."""
     monkeypatch.setattr(nodes, "call_llm", lambda m, **kw: make_result(text="BUILD_LESSON"))
     result = nodes.scope_check({"question": "build"}, {"configurable": {"index": ChunkIndex()}})
-    assert result == {"intent": nodes.INTENT_NEEDS_FILES, "answer": msg("scope.need_files")}
-    assert nodes.route_after_scope_check(result) == "end"
+    assert result == {"intent": nodes.INTENT_PACKAGE}
+    assert nodes.route_after_scope_check(result) == "package_type"
 
 
 # ---- units and budget -----------------------------------------------------------------------

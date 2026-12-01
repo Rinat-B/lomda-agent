@@ -204,7 +204,7 @@ class Runtime:
         return "run"
 
     def resume(self, thread_id: str) -> bool:
-        from agent.cli import run_graph
+        from agent.cli import finish_package, run_graph
         from agent.persistence import paused_conversations
 
         if self.busy():
@@ -219,7 +219,8 @@ class Runtime:
                                                          chunks=len(self.session.index)))
         self.bus.emit("files", files=self.files())
         self.replay(thread_id)
-        self._start(lambda: run_graph(self.session, self.graph, None, store=self.store))
+        self._start(lambda: finish_package(self.handler, self.graph,
+                                           run_graph(self.session, self.graph, None, store=self.store)))
         return True
 
     def replay(self, thread_id: str) -> None:

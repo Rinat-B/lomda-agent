@@ -236,7 +236,10 @@ def ask_proposal(proposal: dict, ask: Callable[[str], str], say: Callable[..., N
     from agent.navigation import GoBack, describe_proposal
 
     kind = proposal["kind"]
-    if kind == "research":
+    if kind == "package":
+        say(msg("package.offer", focus=proposal["focus"], searches=proposal["searches"], cost=proposal["cost"]),
+            style="yellow")
+    elif kind == "research":
         say(msg("gate.research.title", focus=proposal["focus"], searches=proposal["searches"], cost=proposal["cost"]),
             style="yellow")
     else:
@@ -248,7 +251,7 @@ def ask_proposal(proposal: dict, ask: Callable[[str], str], say: Callable[..., N
                 return {"declined": True}
             if kind == "back":
                 raise GoBack(proposal["target"], proposal.get("change") or "")
-            if kind == "research":
+            if kind in ("research", "package"):
                 return {"confirmed": True}
             return {"cancelled": True}
         say(msg("gate.proposal_again"), style="yellow")
@@ -379,6 +382,18 @@ def ask_browser_check_gate(request: dict, ask: Callable[[str], str], say: Callab
         say(msg("gate.browser_check.ask_again"), style="yellow")
 
 
+def ask_package_gate(request: dict, ask: Callable[[str], str], say: Callable[..., None]) -> dict:
+    """The source package (no file): the verified facts with their links; [Y/N] to build from them."""
+    from agent.source_package import format_package
+
+    say(format_package(request))
+    while True:
+        decision = parse_decision(_read(ask, msg("package.ask")))
+        if decision is not None and decision.explicit:
+            return {"confirm": decision.approved}
+        say(msg("gate.browser_check.ask_again"), style="yellow")
+
+
 def ask_cost_gate(request: dict, ask: Callable[[str], str], say: Callable[..., None]) -> dict:
     """[Y/N] before a paid step that would cross the run's MAX_COST_USD: the cost so far and an
     estimate for the rest. Y raises the cap for this run; N finishes in order, or pauses."""
@@ -440,4 +455,6 @@ def ask_gate(request: dict, ask: Callable[[str], str], show: Callable[[str], Non
         return ask_cost_gate(request, ask, say)
     if request.get("gate") == "clarify":
         return ask_clarify_gate(request, ask, say)
+    if request.get("gate") == "package" and not request.get("confirm"):
+        return ask_package_gate(request, ask, say)
     return ask_review_gate(request, ask, show, say, preview, motif_preview)

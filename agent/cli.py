@@ -1,6 +1,7 @@
 """Interactive CLI: read a line, run a command or send it through the agent graph."""
 
 import argparse
+from pathlib import Path
 from typing import Callable
 
 from langgraph.types import Command
@@ -72,6 +73,9 @@ FRESH_RUN = {
     "research_focus": None,
     "focus_facts": None,
     "change_note": None,
+    "package": None,
+    "package_research": None,
+    "source_package_file": None,
     "clarified": None,
     "suggestions": None,
     "research_wide": None,
@@ -287,23 +291,45 @@ def reasons_text(graph, session: Session) -> str:
     return "\n".join(lines)
 
 
-def run_turn(line: str, handler: CommandHandler, graph) -> bool:
+def run_turn(line: str, handler: CommandHandler, graph, ask_fn: Callable[[str], str] | None = None) -> bool:
     """Handle one input line. Returns False when the user asked to quit."""
+    asking = {"ask_fn": ask_fn} if ask_fn else {}
     result = handler.handle(line)
     if result.quit:
         return False
     if result.resume:
-        return run_graph(handler.session, graph, None, store=handler.store)
+        return finish_package(handler, graph, run_graph(handler.session, graph, None, store=handler.store, **asking),
+                              ask_fn)
     if result.question:
         waiting = open_run(handler.session, graph)
         if waiting == "gate":  # the conversation stands at a gate: this message answers it
             say(msg("cli.to_gate"), style="yellow")
-            return run_graph(handler.session, graph, None, ask_fn=answer_first(result.question), store=handler.store)
+            first = answer_first(result.question, **asking)
+            return finish_package(handler, graph, run_graph(handler.session, graph, None, ask_fn=first,
+                                                            store=handler.store), ask_fn)
         if waiting == "stopped":  # never overwrite a run that stopped in the middle
             say(msg("cli.unfinished_run"), style="yellow")
             return True
-        return run_question(result.question, handler.session, graph, store=handler.store)
+        return finish_package(handler, graph, run_question(result.question, handler.session, graph,
+                                                           store=handler.store, **asking), ask_fn)
     return True
+
+
+def finish_package(handler: CommandHandler, graph, keep_going: bool, ask_fn: Callable[[str], str] | None = None) -> bool:
+    """An approved source package (a lesson without a file, agent/source_package.py): its file joins the
+    conversation like a file added with /add, and the lesson is built from it with the same request."""
+    try:
+        values = graph.get_state(graph_config(handler.session)).values
+    except Exception:  # noqa: BLE001 - no checkpoint
+        return keep_going
+    path = values.get("source_package_file")
+    if not keep_going or not path or handler.session.has_file(Path(path)):
+        return keep_going
+    if not handler._add_path(Path(path)):
+        return keep_going
+    say(msg("package.building"), style="green")
+    return run_question(values["question"], handler.session, graph, store=handler.store,
+                        **({"ask_fn": ask_fn} if ask_fn else {}))
 
 
 BUSY_CHOICES = ("1", "2", "3")
