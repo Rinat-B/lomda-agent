@@ -13,7 +13,7 @@ import threading
 
 from agent.gates import (CostPause, GateExit, display_folder, format_motifs, format_review, format_screens_note,
                          format_structure, format_topic_map, format_unverified)
-from agent.messages import msg
+from agent.messages import msg, msg_or_none
 from agent.navigation import ALLOWED, GoBack, back_proposal, describe_proposal
 
 REVIEW_GATES = ("topics", "structure", "review")
@@ -51,6 +51,9 @@ def item_markdown(request: dict) -> str:
     gate = request.get("gate")
     if request.get("confirm"):
         proposal = request["confirm"]
+        if proposal.get("kind") == "research":
+            return msg("gate.research.title", focus=proposal.get("focus", ""), searches=proposal.get("searches", 0),
+                       cost=proposal.get("cost", 0))
         return describe_proposal(proposal) if proposal.get("kind") == "back" else msg("gate.cancel.title")
     if gate == "type":
         proposed = msg(f"lesson_types.{request['lesson_type']}")
@@ -133,6 +136,28 @@ def _cli_prompt(request: dict) -> str:
     if gate == "cost_cap":
         return msg("cost_cap.ask")
     return msg(f"gate.{gate}.ask")
+
+
+def answer_label(event: dict, answer: dict) -> str:
+    """The owner's answer as a chat bubble: free text as typed, a button as a short Hebrew line."""
+    text = (answer.get("text") or "").strip()
+    if text:
+        return text
+    action = answer.get("action")
+    if action == "back":
+        target = answer.get("target") or ""
+        return msg("desktop.you.back", target=msg_or_none(f"gate.names.{target}") or target)
+    if action == "choice":
+        value = str(answer.get("choice") or "")
+        label = next((o["label"] for o in event.get("options") or [] if o.get("value") == value), value)
+        return msg("desktop.you.choice", label=label)
+    if action in ("approve", "yes"):
+        return msg("desktop.you.yes" if event.get("kind") in ("yesno", "confirm") else "desktop.you.approved")
+    if action in ("no", "change"):
+        return msg("desktop.you.no")
+    if action == "pause":
+        return msg("desktop.you.pause")
+    return ""
 
 
 class ApiGates:
@@ -288,6 +313,8 @@ class ApiGates:
             proposal = request["confirm"]
             if proposal.get("kind") == "back":
                 raise GoBack(proposal["target"], proposal.get("change") or "")
+            if proposal.get("kind") == "research":
+                return {"confirmed": True}
             return {"cancelled": True}
         if kind == "yesno":
             if action not in ("yes", "approve", "no", "change"):

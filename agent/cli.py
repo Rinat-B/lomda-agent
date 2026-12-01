@@ -12,6 +12,7 @@ from agent.errors import ModelsBusyError, report_error, setup_logging
 from agent.gates import CostPause, GateExit, ask_gate, set_command_hook
 from agent.navigation import GoBack
 from agent.mcp_client import MCPManager, run_server
+from agent._version import __version__
 from agent.messages import msg
 from agent.session import Session
 from agent.tracing import flush_traces, setup_tracing
@@ -27,6 +28,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--serve", action="store_true", help="run the local API for the desktop app")
     parser.add_argument("--port", type=int, default=8765, help="port for --serve (default 8765)")
     parser.add_argument("--fake-llm", action="store_true", help="with --serve: the test fake model, no paid calls")
+    parser.add_argument("--version", action="version", version=msg("cli.version", version=__version__))
     return parser.parse_args(argv)
 
 

@@ -17,6 +17,8 @@ from pydantic import BaseModel
 
 from agent.api.events import sse_stream
 from agent.api.runtime import Busy, Runtime
+from agent._version import __version__
+from agent.api.gates import answer_label
 from agent.messages import msg, msg_or_none
 
 DEFAULT_PORT = 8765
@@ -80,7 +82,7 @@ def create_app(runtime: Runtime) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"ok": True, "fake": runtime.fake}
+        return {"ok": True, "fake": runtime.fake, "version": __version__}
 
     @app.get("/api/state")
     def state():
@@ -168,8 +170,12 @@ def create_app(runtime: Runtime) -> FastAPI:
         if runtime.gates.pending is None:
             return _error(409, "no_gate")
         answer = body.model_dump(exclude_none=True)
+        pending = runtime.gates.pending or {}
         if not runtime.gates.answer(body.gate_id, answer):
             return _error(409, "no_gate")
+        label = answer_label(pending, answer)
+        if label:
+            runtime.bus.emit("user", text=label)
         return {"ok": True}
 
     @app.get("/api/gate/back")

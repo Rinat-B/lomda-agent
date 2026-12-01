@@ -82,10 +82,14 @@ class CommandHandler:
         self.store = store  # agent.persistence.ConversationStore: files/chunks per conversation
         self.graph = graph  # compiled graph with a persistent checkpointer (for /resume)
         self.ask_line = ask_line
+        self.resume_listed = False  # the /resume list was shown without a choice: a bare number picks
 
     # ---- dispatch -------------------------------------------------------------------
     def handle(self, line: str) -> TurnResult:
         text = line.strip()
+        if self.resume_listed and text.isdigit():
+            text = f"/resume {text}"
+        self.resume_listed = False
         lower = text.lower()
         if not text:
             self.out(msg("cli.no_question"), style="yellow")
@@ -446,8 +450,9 @@ class CommandHandler:
                 choice = ask(msg("resume.ask")).strip()
             except (EOFError, KeyboardInterrupt):
                 choice = ""
-        if not choice:
-            self.out(msg("resume.cancelled"))
+        if not choice:  # a bare number as the next message still picks from this list
+            self.resume_listed = True
+            self.out(msg("resume.pick"))
             return TurnResult()
         if not choice.isdigit() or not 1 <= int(choice) <= len(paused):
             self.out(msg("resume.invalid", choice=choice), style="yellow")
@@ -465,7 +470,41 @@ class CommandHandler:
             ),
             style="green",
         )
+        self.show_history(selected.thread_id)
         return TurnResult(resume=True)
+
+    def show_history(self, thread_id: str) -> list[dict]:
+        """The resumed conversation as it was (from its checkpoints), before its gate asks again."""
+        from agent.replay import checkpoint_events, gate_label, seed_history
+
+        events = checkpoint_events(self.graph, thread_id)
+        seed_history(self.session, events)
+        if events:
+            self.out(msg("history.title"), style="bold")
+        for e in events:
+            if e["role"] == "user":
+                label = gate_label(e.get("gate", ""))
+                line = msg("history.you_at", gate=label, text=e["text"]) if label else msg("history.you", text=e["text"])
+                self.out(line, style="cyan")
+            else:
+                self.out(msg("history.agent", text=e["text"]))
+        return events
+
+    def resume_choice(self, line: str) -> str | None:
+        """'/resume N', or a bare number right after the /resume list: the chosen conversation's thread id."""
+        text = (line or "").strip()
+        if text.lower().startswith("/resume "):
+            choice = text.split(None, 1)[1].strip()
+        elif self.resume_listed and text.isdigit():
+            choice = text
+        else:
+            return None
+        if self.store is None or self.graph is None or not choice.isdigit():
+            return None
+        from agent.persistence import paused_conversations
+
+        paused = paused_conversations(self.graph, self.store)
+        return paused[int(choice) - 1].thread_id if 1 <= int(choice) <= len(paused) else None
 
     def new(self) -> None:
         from agent.llm import reset_unavailable_models

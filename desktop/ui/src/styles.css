@@ -99,6 +99,8 @@ button, input, textarea { font: inherit; color: inherit; }
 
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand h1 { font-size: 18px; margin: 0; }
+.brand .version { font-size: 12px; }
+.bubble .gate-tag { font-size: 12px; }
 
 .status {
   display: flex;

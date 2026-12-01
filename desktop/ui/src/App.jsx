@@ -14,7 +14,10 @@ function ChatItem({ item, state, onAnswer, onBack, onPreview }) {
     case 'user':
       return (
         <div className="msg user">
-          <div className="bubble" dir="auto">{item.text}</div>
+          <div className="bubble" dir="auto">
+            {item.gate && <span className="muted gate-tag">{item.gate}: </span>}
+            {item.text}
+          </div>
         </div>
       );
     case 'node':
@@ -202,9 +205,10 @@ function ResumeModal({ onClose, onResume }) {
       {error && <p className="error-text">{error}</p>}
       {sessions && !sessions.length && <p>{t('resume_none')}</p>}
       <ul className="resume-list">
-        {(sessions || []).map((s) => (
+        {(sessions || []).map((s, i) => (
           <li key={s.thread_id}>
             <span>
+              {`${i + 1}. `}
               {t('resume_item', {
                 date: s.date,
                 files: s.files.length ? s.files.join(', ') : t('resume_no_files'),
@@ -326,6 +330,10 @@ export default function App({ health }) {
     const text = input.trim();
     if (!text) return;
     setInput('');
+    if (text.toLowerCase() === '/resume') {  // the list as buttons; '/resume N' goes to the server
+      setDialog('resume');
+      return;
+    }
     try {
       await post('/api/message', { text });
     } catch (e) {
@@ -430,6 +438,7 @@ export default function App({ health }) {
         <div className="brand">
           <span className="logo" aria-hidden="true">ל</span>
           <h1>{t('app_title')}</h1>
+          {health?.version && <span className="muted version" dir="ltr">{t('version', { version: health.version })}</span>}
           {health?.fake && <span className="pill warn">{t('fake_mode')}</span>}
         </div>
         <div className={`status ${state.gate ? 'waiting' : state.busy ? 'working' : ''}`} aria-live="polite">

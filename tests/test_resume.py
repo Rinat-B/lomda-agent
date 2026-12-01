@@ -126,7 +126,8 @@ def test_resume_with_nothing_paused(db, output):
     assert result.resume is False and msg("resume.none") in output()
 
 
-@pytest.mark.parametrize("choice, key", [("", "resume.cancelled"), ("7", "resume.invalid"), ("x", "resume.invalid")])
+# Enter at the prompt: the list stays open for a bare number (resume.pick), nothing is loaded.
+@pytest.mark.parametrize("choice, key", [("", "resume.pick"), ("7", "resume.invalid"), ("x", "resume.invalid")])
 def test_resume_cancel_and_invalid_choice(model, db, output, choice, key):
     graph, store = open_program(db)
     run_question(QUESTION, new_session_with_deck(), graph, ask_fn=answers("exit"), store=store)

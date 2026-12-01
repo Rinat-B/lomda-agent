@@ -186,6 +186,12 @@ class Runtime:
         text = (text or "").strip()
         if not (self.busy() and self.gates.pending is None):
             self.bus.emit("user", text=text)
+        if not self.busy() and self.gates.pending is None:
+            thread_id = self.handler.resume_choice(text)  # '/resume N', or a number after the list
+            if thread_id:
+                self.handler.resume_listed = False
+                self.resume(thread_id)
+                return "resume"
         if self.gates.pending is not None:
             if is_gate_command(text):
                 self.handler.handle(text)
@@ -212,8 +218,24 @@ class Runtime:
         self.bus.emit("line", style="success", text=msg("desktop.resumed", files=len(self.session.files),
                                                          chunks=len(self.session.index)))
         self.bus.emit("files", files=self.files())
+        self.replay(thread_id)
         self._start(lambda: run_graph(self.session, self.graph, None, store=self.store))
         return True
+
+    def replay(self, thread_id: str) -> None:
+        """The resumed conversation as it was: the owner's messages and answers as bubbles, the
+        agent's answers at the gates as lines; then the gate asks again."""
+        from agent.replay import checkpoint_events, gate_label, seed_history
+
+        events = checkpoint_events(self.graph, thread_id)
+        seed_history(self.session, events)
+        if events:
+            self.bus.emit("info", text=msg("history.title"))
+        for e in events:
+            if e["role"] == "user":
+                self.bus.emit("user", text=e["text"], gate=gate_label(e.get("gate", "")), history=True)
+            else:
+                self.bus.emit("markdown", text=e["text"])
 
     def new(self, wait: float = 30.0) -> None:
         """A new conversation. A gate that waits is paused first (it stays in /resume)."""

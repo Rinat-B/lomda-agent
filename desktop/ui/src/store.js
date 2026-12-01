@@ -47,7 +47,7 @@ export function reducer(state, action) {
       push({ kind: 'node', label: ev.label || ev.name, name: ev.name, detail: ev.detail });
       break;
     case 'user':
-      push({ kind: 'user', text: ev.text });
+      push({ kind: 'user', text: ev.text, gate: ev.gate || '' });
       break;
     case 'line':
       push({ kind: 'line', text: ev.text, style: ev.style });

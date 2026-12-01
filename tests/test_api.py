@@ -78,7 +78,9 @@ def drive(client, runtime, answers=ANSWERS, after=0, stop_at=None) -> tuple[list
 
 def test_health_state_help_model(api):
     client, _ = api
-    assert client.get("/api/health").json() == {"ok": True, "fake": True}
+    from agent._version import __version__
+
+    assert client.get("/api/health").json() == {"ok": True, "fake": True, "version": __version__}
     state = client.get("/api/state").json()
     assert state["busy"] is False and state["gate"] is None and state["fake"] is True
     help_ = client.get("/api/help").json()
