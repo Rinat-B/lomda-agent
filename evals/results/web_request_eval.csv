@@ -1,0 +1,8 @@
+gate,text,expected,got,correct,error,seconds,keywords,offered
+topics,אני רוצה גם מידע עדכני מהאינטרנט על אבטחת מידע בעמותות,research,research,True,,19.4,True,True
+topics,תחפש ברשת עוד חומר על אבטחת מידע בעמותות,research,research,True,,21.9,True,True
+topics,אפשר להוסיף מקורות נוספים מהאינטרנט?,research,change,True,,19.8,True,True
+topics,"חסר לי מידע עדכני, תביא נתונים מ-2025 על פריצות לעמותות",research,research,True,,21.5,True,True
+topics,תמצא באתרים רשמיים הנחיות חדשות לעמותות,research,research,True,,36.4,True,True
+topics,תוסיף לנושא 2 את ההגנה על טפסים באתר האינטרנט של העמותה,change,change,True,,5.3,False,False
+topics,תאחד את נושאים 3 ו-4,change,change,True,,6.8,False,False

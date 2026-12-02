@@ -254,6 +254,21 @@ IDEAS_PROMPT = (
     '"query": "<Hebrew search query>"}}]}}.'
 ) + SOURCE_DATA_RULE
 
+MAX_MORE_ROUNDS = 3  # extra idea rounds when a target of facts is set (no file)
+
+WIDE_IDEAS_PROMPT = (
+    "You plan web research for a workplace training lesson in Israel that has no source file: the web "
+    "facts will be the lesson's whole material. From the lesson subject below, propose {count} research "
+    "ideas, each about a DIFFERENT aspect (duties and regulations, safe practice step by step, equipment "
+    "and inspection, common mistakes, data and statistics, real incidents, training and supervision). "
+    "Write about half of the search queries in English, aimed at international official bodies (OSHA, "
+    "NIOSH, HSE, EU-OSHA, ILO, WHO, CCOHS), and the rest in Hebrew, aimed at Israeli official bodies "
+    "(gov.il ministries, the Ministry of Labor's safety administration, the Israel Institute for "
+    "Occupational Safety and Hygiene, the Standards Institution of Israel). Reply with only a JSON object: "
+    '{{"ideas": [{{"idea": "<short English description>", "kind": "guidance" or "data" or "incident", '
+    '"query": "<search query>"}}]}}.'
+) + SOURCE_DATA_RULE
+
 GAP_PROMPT = (
     "You compare web findings with a content owner's training material. For every finding, say "
     "whether the material already says the same (same), adds something the material lacks (new), "
@@ -267,8 +282,9 @@ GAP_PROMPT = (
 
 SEARCH_PROMPT = (
     "You research a workplace training topic for an Israeli audience. Use the web search results "
-    "you were given. Prefer Israeli government, academic and official safety or health sources in "
-    "Hebrew; use news sites only for real incidents; never use social networks, forums or shops. "
+    "you were given. Prefer official sources: Israeli government, academic and official safety or "
+    "health bodies, and their international counterparts (OSHA, NIOSH, HSE, EU-OSHA, ILO, WHO); use "
+    "news sites only for real incidents; never use social networks, forums or shops. "
     "Report up to 3 facts that answer the research idea. For each fact copy a quote: one or two "
     "full sentences exactly as they appear on the page, character for character, in the page's "
     "language (it will be checked against the page). Reply with only a JSON object: "
@@ -291,6 +307,13 @@ class ResearchRun:
     searches: int = 0
     ideas: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    progress: Callable[[str], None] | None = None  # live lines for the owner (Hebrew), while it runs
+
+    def say(self, key: str, **fields) -> None:
+        if self.progress is not None:
+            from agent.messages import msg
+
+            self.progress(msg(f"progress.{key}", **fields))
 
 
 SmallCall = Callable[[list], object]  # (langchain messages) -> LLMResult
@@ -302,7 +325,7 @@ def _ideas(subject: str, small: SmallCall, count: int, prompt: str, extra: str =
 
     messages = [SystemMessage(prompt.format(count=count)), HumanMessage(f"{subject}{extra}")]
     reply = small(messages)
-    key = "ideas" if prompt is IDEAS_PROMPT else "findings"
+    key = "findings" if prompt is GAP_PROMPT else "ideas"
     data = _json(reply.text, key)
     ideas = [i for i in data.get("ideas") or [] if isinstance(i, dict) and str(i.get("query") or "").strip()]
     return ideas[:count], data
@@ -320,6 +343,7 @@ def _search_idea(idea: dict, search: SearchCall, budget: Callable[[], bool], tri
         messages = [{"role": "system", "content": SEARCH_PROMPT},
                     {"role": "user", "content": f"Research idea: {idea.get('idea', '')}\nSearch: {wording}"}]
         run.searches += 1
+        run.say("searching" if attempt == 0 else "searching_again", query=query)
         try:
             result = search(messages)
         except ModelsBusyError:
@@ -387,28 +411,58 @@ def verify_fact(fact: dict, fetch: Callable[[str], str], small: SmallCall | None
 
 def run_research(subject: str, material: str, small: SmallCall, search: SearchCall,
                  fetch: Callable[[str], str] | None = None, config: dict | None = None,
-                 render: Callable[[str], str] | None = None) -> ResearchRun:
+                 render: Callable[[str], str] | None = None,
+                 progress: Callable[[str], None] | None = None) -> ResearchRun:
     """The whole research step. `subject` = the lesson's subject (titles, request); `material` =
-    a sample of the owner's material."""
+    a sample of the owner's material. `progress` gets live Hebrew lines (searching, checking a source,
+    verified or rejected and why)."""
     config = config or research_config()
     fetch = fetch or (lambda url: fetch_page(url))  # looked up at call time (tests replace it)
     render = render or (lambda url: render_page(url))
-    run = ResearchRun()
+    run = ResearchRun(progress=progress)
 
     def budget() -> bool:
         return run.searches < config["max_searches"]
 
     facts: list[dict] = []
+    ideas_prompt = WIDE_IDEAS_PROMPT if config.get("diverse") else IDEAS_PROMPT
     try:
-        open_ideas, _ = _ideas(subject, small, config["open_ideas"], IDEAS_PROMPT)
+        open_ideas, _ = _ideas(subject, small, config["open_ideas"], ideas_prompt)
     except ModelsBusyError:
         raise
     except Exception as e:  # noqa: BLE001
-        open_ideas = []
+        open_ideas = None
         run.notes.append(f"no research ideas ({type(e).__name__})")
+    if open_ideas is None:  # the plan was unreadable (30.11: ValueError): search the request itself
+        open_ideas = []
+        first = subject.strip().splitlines()[0][:200] if subject.strip() else ""
+        if first:
+            open_ideas = [{"idea": first, "kind": "guidance", "query": first}]
     run.ideas += [{**i, "round": "open"} for i in open_ideas]
     for idea in open_ideas:
         facts += _search_idea(idea, search, budget, config["searches_per_idea"], run)
+    # No file (agent/source_package.py): more rounds of other aspects and wordings, until enough facts
+    # come from acceptable sources or the search cap is used up, before the material is called thin.
+    rounds = 0
+    while config.get("target_facts") and budget() and rounds < MAX_MORE_ROUNDS \
+            and sum(classify_source(f["url"], f.get("kind", ""))[0] is not None for f in facts) < config["target_facts"]:
+        rounds += 1
+        done = "; ".join(str(i.get("query")) for i in run.ideas)
+        left = config["max_searches"] - run.searches
+        try:
+            more, _ = _ideas(subject, small, min(config["open_ideas"], left), ideas_prompt,
+                             f"\n\nAlready searched (do not repeat; take other aspects and other wording): {done}")
+        except ModelsBusyError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            run.notes.append(f"no more research ideas ({type(e).__name__})")
+            break
+        more = [i for i in more if str(i.get("query")) not in done]
+        if not more:
+            break
+        run.ideas += [{**i, "round": f"more {rounds}"} for i in more]
+        for idea in more:
+            facts += _search_idea(idea, search, budget, config["searches_per_idea"], run)
 
     # The owner's material: what do the findings add, and where are the gaps?
     for i, f in enumerate(facts, 1):
@@ -433,7 +487,8 @@ def run_research(subject: str, material: str, small: SmallCall, search: SearchCa
         facts += more
 
     seen: set[tuple[str, str]] = set()
-    for i, f in enumerate(facts, 1):
+    to_check = []
+    for f in facts:
         key = (f["url"], normalize_text(f.get("quote", ""))[:80])
         if key in seen:
             continue
@@ -441,8 +496,27 @@ def run_research(subject: str, material: str, small: SmallCall, search: SearchCa
         if f.get("relation") == "same":
             run.notes.append(f"dropped (the material already says it): {f['fact'][:80]}")
             continue
-        run.facts.append({**verify_fact(f, fetch, small, render), "id": f"W{len(run.facts) + 1}"})
+        to_check.append(f)
+    for i, f in enumerate(to_check, 1):
+        run.say("checking", index=i, total=len(to_check), site=domain_of(f["url"]))
+        checked = verify_fact(f, fetch, small, render)
+        _say_verdict(run, checked)
+        run.facts.append({**checked, "id": f"W{len(run.facts) + 1}"})
     return run
+
+
+def _say_verdict(run: ResearchRun, fact: dict) -> None:
+    from agent.display_he import note_he
+
+    site = fact.get("site") or domain_of(fact["url"])
+    if fact["status"] == VERIFIED:
+        run.say("verified", site=site)
+    else:
+        reason = note_he(fact.get("reason", ""))
+        if site in reason:  # "x.co.il: not an official ..." already names the site
+            run.say(f"{fact['status']}_plain", reason=reason)
+        else:
+            run.say(fact["status"], site=site, reason=reason)
 
 
 # ---- facts as RAG chunks -----------------------------------------------------------------------

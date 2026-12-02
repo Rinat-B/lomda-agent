@@ -17,7 +17,7 @@ from agent.errors import ModelsBusyError, NodeError
 from agent.guards import SOURCE_DATA_RULE, chunk_text_for_prompt, wrap_sources
 from agent.lesson_schema import PALETTES
 from agent.llm import LONG_REQUEST_TIMEOUT_SECONDS, LLMResult, call_llm
-from agent.messages import msg
+from agent.messages import msg, msg_list
 from agent.structure import (
     COMPLIANCE,
     COMPLIANCE_MAX_WORDS,
@@ -824,7 +824,8 @@ def research(state: AgentState, config: RunnableConfig) -> dict:
         from agent.research import research_config
 
         config_research = {**research_config(), "open_ideas": settings()["wide_research_ideas"]}
-    run = run_research(subject, material, small, search, config=config_research)
+    run = run_research(subject, material, small, search, config=config_research,
+                       progress=lambda line: log(f"[INFO] {line}"))
     earlier = list(state.get("web_facts") or []) if focus else []
     for i, f in enumerate(run.facts, len(earlier) + 1):  # ids continue after the facts found before
         f["id"] = f"W{i}"
@@ -843,11 +844,28 @@ def research(state: AgentState, config: RunnableConfig) -> dict:
                 "research": {"searches": before.get("searches", 0) + run.searches,
                              "ideas": (before.get("ideas") or []) + run.ideas,
                              "notes": (before.get("notes") or []) + run.notes},
-                "change_note": None if verified else msg("gate.research.nothing_found", focus=focus)}
+                "change_note": None if verified else _nothing_found_note(focus, run.facts)}
     return {"web_facts": run.facts, "research": {"searches": run.searches, "ideas": run.ideas, "notes": run.notes}}
 
 
 FOCUS_SEARCHES = 2  # searches for one request of the owner at gate 1
+
+
+def _nothing_found_note(focus: str, facts: list[dict]) -> str:
+    """No verified fact for the owner's request: say so, and say what was found that could not be checked
+    (an official page that blocks automated checks) and where it goes (gate 2, to mark only when sure)."""
+    from agent.research import REJECTED, UNVERIFIED
+
+    note = msg("gate.research.nothing_found", focus=focus)
+    unverified = [f for f in facts if f["status"] == UNVERIFIED]
+    rejected = [f for f in facts if f["status"] == REJECTED]
+    if unverified:
+        note += " " + msg("gate.research.unverified_later", count=len(unverified),
+                          sites=", ".join(sorted({f.get("site", "") for f in unverified})))
+    if rejected:
+        note += " " + msg("gate.research.rejected_count", count=len(rejected),
+                          sites=", ".join(sorted({f.get("site", "") for f in rejected})))
+    return note
 
 
 WEB_KINDS = ("web", "web_unverified")
@@ -926,12 +944,19 @@ def topic_map(state: AgentState, config: RunnableConfig) -> dict:
 
 def topics_change_note(before: list[dict] | None, after: list[dict], feedback: str | None,
                        focus_facts: list[dict]) -> str | None:
-    """What the owner's change (or search) did to the map, said at the gate; None for the first map."""
+    """What the owner's change (or search) did to the map, said at the gate; None for the first map.
+    A topic is new only if it brings a source the map did not have; a new name over the same sources
+    is a rewording, said as such (finding 12: renamed topics were listed as added and removed)."""
     if before is None or (feedback is None and not focus_facts):
         return None
     old, new = [t["name"] for t in before], [t["name"] for t in after]
-    added = [n for n in new if n not in old]
-    removed = [n for n in old if n not in new]
+    old_sources, new_sources = _source_keys(before), _source_keys(after)
+    added = [t["name"] for t in after if t["name"] not in old and _source_keys([t]) - old_sources]
+    removed = [t["name"] for t in before if t["name"] not in new and _source_keys([t]) - new_sources]
+    # new names over sources the map already had, and old names whose sources are still on the map
+    same_new = [t["name"] for t in after if t["name"] not in old and t["name"] not in added]
+    same_gone = [t["name"] for t in before if t["name"] not in new and t["name"] not in removed]
+    renamed = min(len(same_new), len(same_gone))
     parts = []
     if focus_facts:
         parts.append(msg("gate.change.research_found", count=len(focus_facts),
@@ -940,7 +965,13 @@ def topics_change_note(before: list[dict] | None, after: list[dict], feedback: s
         parts.append(msg("gate.change.added", items=", ".join(added)))
     if removed:
         parts.append(msg("gate.change.removed", items=", ".join(removed)))
-    if not added and not removed:
+    if renamed:
+        parts.append(msg("gate.change.renamed_only", count=renamed))
+    if len(same_new) > renamed:
+        parts.append(msg("gate.change.split", items=", ".join(same_new[renamed:])))
+    if len(same_gone) > renamed:
+        parts.append(msg("gate.change.merged", items=", ".join(same_gone[renamed:])))
+    if not added and not removed and not same_new and not same_gone:
         reworded = sum(1 for a, b in zip(before, after) if a != b)
         if old != new and sorted(old) == sorted(new):
             parts.append(msg("gate.change.reordered"))
@@ -948,7 +979,13 @@ def topics_change_note(before: list[dict] | None, after: list[dict], feedback: s
             parts.append(msg("gate.change.reworded", count=reworded))
         else:
             parts.append(msg("gate.change.nothing_topics"))
+    if asks_for_web(feedback) and not {k for k in new_sources - old_sources if '"url"' in k}:
+        parts.append(msg("gate.change.no_web"))  # asked for the web, and no web source joined the map
     return " ".join(parts)
+
+
+def _source_keys(topics: list[dict]) -> set[str]:
+    return {json.dumps(loc, sort_keys=True, ensure_ascii=False) for t in topics for loc in t.get("sources") or []}
 
 
 def plan_structure(state: AgentState, config: RunnableConfig) -> dict:
@@ -1276,8 +1313,39 @@ def _review_gate(gate: str, state: AgentState, config: RunnableConfig, extra: di
 
     if "text" in reply:
         return _gate_text(gate, state, config, reply["text"])
+    if gate == "topics" and reply.get("approved") is False and asks_for_web(reply.get("feedback")):
+        # "change" with a request for the web (the desktop's change box, or N and a comment in the CLI):
+        # the change path never reached the classifier, so the request went straight to topic_map
+        return research_request(gate, state, reply["feedback"])
 
     return _gate_decision(reply)
+
+
+def asks_for_web(text: str | None) -> bool:
+    """The owner asks for material from the internet, by the words alone (messages_he.json
+    gate.research.keywords), so it never depends only on the classifier. Phrases about the subject
+    itself ("אתר האינטרנט של העמותה") are removed first."""
+    low = str(text or "").lower()
+    for phrase in msg_list("gate.research.keywords_not"):
+        low = low.replace(phrase.lower(), " ")
+    return any(word.lower() in low for word in msg_list("gate.research.keywords"))
+
+
+def research_request(gate: str, state: AgentState, focus: str) -> dict:
+    """A request for the web at a gate: compliance explains, other gates point to gate 1, gate 1 of a
+    training lesson proposes the search ([Y/N] with the cost). N keeps the gate, and the declined message
+    says how to ask for a change of the map instead (the words may have been about the subject)."""
+    stay = {"approved": None, "feedback": None}
+    if _lesson_type(state) != TRAINING:  # compliance: the owner's document is the only source
+        return {**stay, "gate_answer": msg("gate.research.compliance") + "\n\n" + still_here(gate)}
+    if gate != "topics":  # the web shapes the topics: it starts at gate 1
+        return {**stay, "gate_answer": msg("gate.research.go_to_topics") + "\n\n" + still_here(gate)}
+    from agent.research import research_config
+
+    searches = FOCUS_SEARCHES
+    pending = {"kind": "research", "focus": focus, "searches": searches,
+               "cost": round(searches * float(research_config().get("search_cost_usd", 0.007)), 3)}
+    return {**stay, "gate_answer": None, "pending": pending}
 
 
 def _gate_decision(reply: dict) -> dict:
@@ -1296,6 +1364,8 @@ def _gate_text(gate: str, state: AgentState, config: RunnableConfig, text: str) 
     """Free text at a gate: classified, then answered, proposed (back, cancel) or applied."""
     from agent.navigation import back_proposal, status_text
 
+    if gate == "topics" and asks_for_web(text):  # words in code: never only the model (finding 12)
+        return research_request(gate, state, text)
     item_text = _gate_item_text(gate, state)
     decision, change = classify_gate_reply(text, gate, item_text, config)
     records_fn = _configurable(config).get("usage_records")
@@ -1307,16 +1377,7 @@ def _gate_text(gate: str, state: AgentState, config: RunnableConfig, text: str) 
     if decision == "back_none":
         return {**stay, "gate_answer": msg("gate.back.none") + "\n\n" + still_here(gate)}
     if decision == "research":
-        if _lesson_type(state) != TRAINING:  # compliance: the owner's document is the only source
-            return {**stay, "gate_answer": msg("gate.research.compliance") + "\n\n" + still_here(gate)}
-        if gate != "topics":  # the web shapes the topics: it starts at gate 1
-            return {**stay, "gate_answer": msg("gate.research.go_to_topics") + "\n\n" + still_here(gate)}
-        from agent.research import research_config
-
-        searches = FOCUS_SEARCHES
-        return {**stay, "gate_answer": None, "pending": {
-            "kind": "research", "focus": change, "searches": searches,
-            "cost": round(searches * float(research_config().get("search_cost_usd", 0.007)), 3)}}
+        return research_request(gate, state, change)
     if decision.startswith("unsure:"):
         _, first, second = decision.split(":")
         return {**stay, "gate_answer": msg("gate.unsure", first=msg(f"gate.intent.{first}"),
@@ -1406,6 +1467,44 @@ def node_detail(node: str, state: dict) -> str | None:
             return "owner request"
         return f"round {(state.get('review_round') or 0) + 1} of {MAX_FIX_ROUNDS}"
     return None
+
+
+def node_label(name: str) -> str:
+    """A node's name for the owner, in Hebrew (report.nodes, else desktop.nodes)."""
+    from agent.messages import msg_or_none
+
+    return msg_or_none(f"report.nodes.{name}") or msg_or_none(f"desktop.nodes.{name}") or name
+
+
+def node_detail_he(node: str, state: dict) -> str | None:
+    """node_detail for the owner, in Hebrew (the English one stays in the SPEC's log line)."""
+    if node == "write_lesson" and state.get("structure"):
+        groups = _groups(state)
+        done = state.get("written_groups") or 0
+        if done < len(groups):
+            first, last = groups[done]
+            return (msg("progress.detail.screens", first=first, last=last) if first != last
+                    else msg("progress.detail.screen", number=first))
+    if node == "evaluator":
+        if state.get("fixed_screens"):
+            return msg("progress.detail.verify", screens=_screens_text(state["fixed_screens"]))
+        return msg("progress.detail.all_checks")
+    if node == "fix_screens":
+        from agent.evaluation import MAX_FIX_ROUNDS
+
+        if state.get("feedback"):
+            return msg("progress.detail.owner_request")
+        return msg("progress.detail.round", round=(state.get("review_round") or 0) + 1, total=MAX_FIX_ROUNDS)
+    return None
+
+
+def node_line(name: str, state: dict | None = None) -> str:
+    """The SPEC's "[INFO] Entering Node: <name> (detail)" line, followed by the node's Hebrew name and
+    detail for the owner: "... — כתיבה: מסכים 1-4". The desktop app shows only the Hebrew part."""
+    state = state or {}
+    detail, detail_he = node_detail(name, state), node_detail_he(name, state)
+    line = f"[INFO] Entering Node: {name}" + (f" ({detail})" if detail else "")
+    return line + f" — {node_label(name)}" + (f": {detail_he}" if detail_he else "")
 
 
 def _write_group(messages: list, config: RunnableConfig, parse, node: str = "write_lesson") -> tuple[dict, str]:

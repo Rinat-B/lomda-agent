@@ -333,7 +333,11 @@ class ApiGates:
             yes = action in ("yes", "approve")
             if gate == "cost_cap" and not yes and not request.get("lesson_ready"):
                 raise CostPause
-            return {"confirm": yes}
+            reply = {"confirm": yes}
+            if yes and request.get("unverified"):  # the source package: unverified facts the owner marked
+                known = {f["id"] for f in request["unverified"]}
+                reply["accepted_facts"] = [f for f in answer.get("accepted_facts") or [] if f in known]
+            return reply
         if kind == "type":
             if action in ("approve", "yes"):
                 return {"confirm": True}

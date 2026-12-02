@@ -22,7 +22,7 @@ from agent.messages import msg
 from agent.session import Session
 
 NODE_PREFIX = "[INFO] Entering Node: "
-_NODE_LINE = re.compile(r"^\[INFO\] Entering Node: (?P<name>\S+)(?: \((?P<detail>.*)\))?$")
+_NODE_LINE = re.compile(r"^\[INFO\] Entering Node: (?P<name>\S+)(?: \((?P<detail>[^)]*)\))?(?: — (?P<he>.*))?$")
 STYLE_KINDS = {"yellow": "warning", "green": "success", "dim": "muted", "bold": "plain"}
 UPLOADS = "uploads"
 
@@ -113,8 +113,9 @@ class Runtime:
         stripped = text.strip()
         node = _NODE_LINE.match(stripped)
         if node:
-            self.bus.emit("node", name=node.group("name"), detail=node.group("detail"),
-                          label=self._node_label(node.group("name")))
+            he = node.group("he")  # the Hebrew name and detail (agent.nodes.node_line); never the English
+            self.bus.emit("node", name=node.group("name"), detail=None if he else node.group("detail"),
+                          label=he or self._node_label(node.group("name")))
             return
         if stripped.startswith("[ERROR]"):
             self.bus.emit("error", text=stripped)
@@ -131,9 +132,9 @@ class Runtime:
     @staticmethod
     def _node_label(name: str) -> str:
         """The node's Hebrew name (report.nodes, else desktop.nodes), else its code name."""
-        from agent.messages import msg_or_none
+        from agent.nodes import node_label
 
-        return msg_or_none(f"report.nodes.{name}") or msg_or_none(f"desktop.nodes.{name}") or name
+        return node_label(name)
 
     # ---- state -----------------------------------------------------------------------------------
     def busy(self) -> bool:

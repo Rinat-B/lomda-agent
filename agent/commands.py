@@ -200,7 +200,9 @@ class CommandHandler:
         from agent.llm import call_llm
         from agent.nodes import source_label
 
-        log("[INFO] Entering Node: injection_guard")
+        from agent.nodes import node_line
+
+        log(node_line("injection_guard"))
 
         def small_model(messages):
             result = call_llm(messages, role="small")

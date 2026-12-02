@@ -161,10 +161,9 @@ def _stream(graph, payload, config: dict, resumed_node: str | None) -> None:
             skip = None
             continue
         skip = None
-        from agent.nodes import node_detail
+        from agent.nodes import node_line
 
-        detail = node_detail(task["name"], task.get("input") or {})
-        log(f"[INFO] Entering Node: {task['name']}" + (f" ({detail})" if detail else ""))
+        log(node_line(task["name"], task.get("input") or {}))
 
 
 def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = ask, store=None) -> bool:

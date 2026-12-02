@@ -390,7 +390,10 @@ def ask_package_gate(request: dict, ask: Callable[[str], str], say: Callable[...
     while True:
         decision = parse_decision(_read(ask, msg("package.ask")))
         if decision is not None and decision.explicit:
-            return {"confirm": decision.approved}
+            reply = {"confirm": decision.approved}
+            if decision.approved and request.get("unverified"):  # numbers of the unverified to include
+                reply["accepted_facts"] = ask_accepted_facts(request["unverified"], ask, say)
+            return reply
         say(msg("gate.browser_check.ask_again"), style="yellow")
 
 

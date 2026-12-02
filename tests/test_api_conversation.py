@@ -105,8 +105,23 @@ def test_a_change_at_gate_1_says_what_changed_or_that_nothing_did(api):
     gates, after = drive(client, runtime, stop_at="topics")
     client.post("/api/gate", json={"gate_id": gates[-1]["id"], "action": "change", "text": "להוסיף נושא על צמיגים"})
     first = next_event(runtime, after, ("gate",))
-    assert first["gate"]["change_note"] == msg("gate.change.added", items="TIRES")
-    assert first["gate"]["markdown"].startswith(f"**{msg('gate.change.added', items='TIRES')}**")
+    note = first["gate"]["change_note"]  # TIRES is built from slides the map already cites
+    assert note == msg("gate.change.split", items="TIRES")
+    assert first["gate"]["markdown"].startswith(f"**{note}**")
     client.post("/api/gate", json={"gate_id": first["gate"]["id"], "action": "change", "text": "עוד צמיגים"})
     second = next_event(runtime, first["id"], ("gate",))  # the fake returns the same map
     assert second["gate"]["change_note"] == msg("gate.change.nothing_topics")
+
+
+def test_a_web_request_in_the_change_box_offers_the_search(api):
+    """rc3, 2.12: the change box sent {"approved": false, "feedback"} and the map was rebuilt from the
+    file with no offer to search. Now the words alone bring the [Y/N] proposal with its cost."""
+    client, runtime = api
+    upload(client)
+    client.post("/api/message", json={"text": REQUEST})
+    gates, after = drive(client, runtime, stop_at="topics")
+    text = "אני רוצה גם מידע עדכני מהאינטרנט על אבטחת מידע בעמותות"
+    client.post("/api/gate", json={"gate_id": gates[-1]["id"], "action": "change", "text": text})
+    proposal = next_event(runtime, after, ("gate",))
+    assert proposal["gate"]["kind"] == "confirm"
+    assert text in proposal["gate"]["markdown"] and "0.014" in proposal["gate"]["markdown"]

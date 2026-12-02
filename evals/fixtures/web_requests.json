@@ -1,0 +1,45 @@
+{
+  "_note": "Finding 12 (2.12): the owner's web request at gate 1 of data privacy ngo.pdf (training), the exact sentence and 4 similar wordings, plus 2 ordinary changes that mention the internet as a subject. evals/conversation_eval.py --web.",
+  "items": {
+    "topics": "1. תפקיד העמותות ומיזעור מידע | objective: הלומד יוכל לזהות אילו נתונים נחוצים לפעילות העמותה | sources: data privacy ngo.pdf, page 1\n2. אבטחת אתר האינטרנט | objective: הלומד יוכל לבדוק שהאתר מוגן מפני הזרקת SQL | sources: data privacy ngo.pdf, page 1\n3. הגנה על מחשבים ורשת | objective: הלומד יוכל לוודא שבכל מחשב מותקנות חומת אש ו-EDR | sources: data privacy ngo.pdf, pages 1-2\n4. ניהול סיסמאות והרשאות גישה | objective: הלומד יוכל להגדיר סיסמה לפי המדיניות | sources: data privacy ngo.pdf, page 2\n5. פרסומים ועדכונים מקוונים ברשות | objective: הלומד יוכל לאתר פרסומים של הרשות להגנת הפרטיות | sources: data privacy ngo.pdf, page 2"
+  },
+  "cases": [
+    {
+      "gate": "topics",
+      "text": "אני רוצה גם מידע עדכני מהאינטרנט על אבטחת מידע בעמותות",
+      "expected": "research",
+      "note": "exact"
+    },
+    {
+      "gate": "topics",
+      "text": "תחפש ברשת עוד חומר על אבטחת מידע בעמותות",
+      "expected": "research"
+    },
+    {
+      "gate": "topics",
+      "text": "אפשר להוסיף מקורות נוספים מהאינטרנט?",
+      "expected": "research"
+    },
+    {
+      "gate": "topics",
+      "text": "חסר לי מידע עדכני, תביא נתונים מ-2025 על פריצות לעמותות",
+      "expected": "research"
+    },
+    {
+      "gate": "topics",
+      "text": "תמצא באתרים רשמיים הנחיות חדשות לעמותות",
+      "expected": "research"
+    },
+    {
+      "gate": "topics",
+      "text": "תוסיף לנושא 2 את ההגנה על טפסים באתר האינטרנט של העמותה",
+      "expected": "change",
+      "note": "subject, not web"
+    },
+    {
+      "gate": "topics",
+      "text": "תאחד את נושאים 3 ו-4",
+      "expected": "change"
+    }
+  ]
+}

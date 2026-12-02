@@ -3,6 +3,7 @@ conversations end to end.
 
     .venv\Scripts\python -m evals.conversation_eval            # the active profile (free by default)
     .venv\Scripts\python -m evals.conversation_eval --no-model # only the scripted conversations
+    .venv\Scripts\python -m evals.conversation_eval --web      # finding 12: web requests at gate 1
 
 1. Intents: every case of evals/fixtures/conversation_intents.json (about 30 Hebrew replies at gates 1-3,
    some vague) goes through the real classifier (nodes.classify_gate_reply, the small model), and is
@@ -23,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "evals" / "fixtures" / "conversation_intents.json"
+WEB_CASES = ROOT / "evals" / "fixtures" / "web_requests.json"
 RESULTS = ROOT / "evals" / "results"
 RETRY_WAITS = (60, 180)
 
@@ -98,6 +100,35 @@ def write(rows: list[dict], runs: list[tuple[str, bool]], profile: str, models: 
     return path
 
 
+def web_requests(profile: str, models: list[str]) -> Path:
+    """Finding 12: the real classifier and the words in code on the owner's web request (the exact sentence
+    from 2.12 and similar wordings). The search is offered when either says research."""
+    from agent.nodes import asks_for_web
+
+    cases = json.loads(WEB_CASES.read_text(encoding="utf-8"))
+    rows = classify_all(cases)
+    for r in rows:
+        r["keywords"] = asks_for_web(r["text"])
+        r["offered"] = r["keywords"] or r["got"] == "research"
+        r["correct"] = r["offered"] == (r["expected"] == "research")
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    with (RESULTS / "web_request_eval.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    ok = sum(r["correct"] for r in rows)
+    lines = [f"# Web requests at gate 1 ({profile}, classifier: {', '.join(models)})", "",
+             f"Search offered correctly: {ok}/{len(rows)}. Classifier alone: "
+             f"{sum((r['got'] == 'research') == (r['expected'] == 'research') for r in rows)}/{len(rows)}; "
+             f"words in code alone: {sum(r['keywords'] == (r['expected'] == 'research') for r in rows)}/{len(rows)}.", "",
+             "| reply | expected | classifier | words | search offered |", "| --- | --- | --- | --- | --- |"]
+    lines += [f"| {r['text']} | {r['expected']} | {r['got'] or 'no answer ' + r['error']} | "
+              f"{'yes' if r['keywords'] else 'no'} | {'yes' if r['offered'] else 'no'} |" for r in rows]
+    path = RESULTS / "web_request_eval.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def main() -> int:
     from dotenv import load_dotenv
 
@@ -108,7 +139,12 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-model", action="store_true")
+    parser.add_argument("--web", action="store_true")
     args = parser.parse_args()
+    if args.web:
+        path = web_requests(active_profile(), load_models("small"))
+        print(path.read_text(encoding="utf-8"))
+        return 0
     rows = [] if args.no_model else classify_all(json.loads(CASES.read_text(encoding="utf-8")))
     runs = scenarios()
     path = write(rows, runs, active_profile(), load_models("small"))
