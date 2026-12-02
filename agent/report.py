@@ -107,6 +107,14 @@ def web_lines(state: dict, lesson: dict) -> list[str]:
         lines.append(msg("report.web_unused"))
     lines += [msg("report.web_accepted", site=f["site"], fact=_one_line(f["fact"]), url=f["url"])
               for f in facts if f["id"] in accepted]
+    # every source that did not make it, with its site and why (finding 14: six rejected, no reasons shown)
+    for status, title, key in ((REJECTED, "report.web_rejected_title", "report.web_rejected"),
+                               (UNVERIFIED, "report.web_unverified_title", "report.web_unverified")):
+        left = [f for f in facts if f["status"] == status and f["id"] not in accepted]
+        if left:
+            lines += ["", msg(title)]
+            lines += [msg(key, site=f.get("site") or f["url"], reason=note_he(f.get("reason", "")), url=f["url"])
+                      for f in left]
     return lines
 
 
