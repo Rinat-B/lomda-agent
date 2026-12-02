@@ -116,3 +116,10 @@
 - כולם נכשלו באותה שגיאה: `ModelsBusyError: all models failed; last error: OpenAIRateLimitError('Error code: 429 - Provider returned error')`. כל שרשרת המודלים החינמיים החזירה 429 בבודק הראשון.
 - לפי ההוראה: נוספה הערה קצרה בראש `examples/internet_compliance/report.md`. היא אומרת שהבדיקות לא רצו בגלל עומס על המודלים החינמיים, ושהתוכן נבדק ידנית מול המקור. שאר הדוח לא השתנה, ופתיחי הרשימות שתוקנו בקוד נשארו כמו שהם.
 - עלות: $0, כל הקריאות נדחו.
+
+## סיום
+- pytest מלא: 697 עברו, 2 deselected.
+- build מקומי (`scripts/build.ps1 -DistPath <scratchpad>`): agent.exe נבנה בהצלחה.
+- `agent/_version.py` עודכן ל-1.0.0-rc4. ה-workflow כותב את הגרסה מהתג בכל מקרה.
+- תג v1.0.0-rc4 על main. ה-Release נבנה ב-GitHub Actions.
+- עלות כוללת של הסבב: בערך $0.042 (12(ה) $0.014, 14(ה) $0.028). ה-eval של המסווג וסעיף 15 עלו $0.
