@@ -38,8 +38,9 @@ def reply_text(resume) -> str:
 
 
 def checkpoint_events(graph, thread_id: str) -> list[dict]:
-    """The conversation in order: {"role": "user" | "agent", "text", "gate"?} plus the history events
-    (gate_reply, question, gate_answer) for Session.history."""
+    """The conversation in order: {"role": "user" | "agent", "text", "gate"?}, {"role": "gate", "request"}
+    for each gate the owner answered, plus the history events (gate_reply, question, gate_answer) for
+    Session.history."""
     config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
     try:
         tuples = list(graph.checkpointer.list(config))
@@ -65,6 +66,8 @@ def checkpoint_events(graph, thread_id: str) -> list[dict]:
         first = requests[0][0] if isinstance(requests[0], (list, tuple)) and requests[0] else requests[0]
         request = getattr(first, "value", first)
         gate = request.get("gate", "") if isinstance(request, dict) else ""
+        if isinstance(request, dict) and gate:  # the card the owner answered (the desktop app shows it closed)
+            events.append({"role": "gate", "gate": gate, "request": request})
         text = reply_text(resumes[0])
         if text:
             events.append({"role": "user", "text": text, "gate": gate,

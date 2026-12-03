@@ -47,6 +47,7 @@ class Runtime:
         self.fake = fake
         self.echo = echo
         self.bus = EventBus()
+        self.bus.listener = self._record
         self.gates = ApiGates(self)
         self.session = Session()
         self._wrap_usage(self.session)
@@ -69,7 +70,8 @@ class Runtime:
 
         def api_handle_busy(busy, session, graph, ask_fn=None, store=None, sleep=None):
             """Free models busy: the CLI's own handling, with its 1/2/3 and [Y/N] asked in a modal."""
-            return handle_busy(busy, session, graph, ask_fn=self.gates.ask_prompt, store=store, sleep=sleep)
+            return handle_busy(busy, session, graph, ask_fn=self.gates.ask_prompt, store=store, sleep=sleep,
+                               stopped_key="desktop.ui.busy_stopped")
 
         def api_answer_first(first, ask_fn=None):
             """A chat message to a conversation that stands at a gate: the gate's first answer."""
@@ -214,30 +216,58 @@ class Runtime:
             return False
         if self.session.files:
             self.store.save(self.session)  # keep the current conversation before switching
+        from agent.api.transcript import load
+
+        shown = load(thread_id)  # before this resume adds its own lines to it
         self.store.restore(thread_id, self.session)
         self.bus.emit("session_new", thread_id=thread_id)
         self.bus.emit("line", style="success", text=msg("desktop.resumed", files=len(self.session.files),
                                                          chunks=len(self.session.index)))
         self.bus.emit("files", files=self.files())
-        self.replay(thread_id)
+        self.replay(thread_id, shown)
         self._start(lambda: finish_package(self.handler, self.graph,
-                                           run_graph(self.session, self.graph, None, store=self.store)))
+                                           run_graph(self.session, self.graph, None, ask_fn=self.gates.ask_prompt,
+                                                     store=self.store)))
         return True
 
-    def replay(self, thread_id: str) -> None:
-        """The resumed conversation as it was: the owner's messages and answers as bubbles, the
-        agent's answers at the gates as lines; then the gate asks again."""
+    def _record(self, event: dict) -> None:
+        from agent.api.transcript import record
+
+        session = getattr(self, "session", None)
+        if session is not None:
+            record(session.thread_id, event)
+
+    def replay(self, thread_id: str, shown: list[dict] | None = None) -> None:
+        """The resumed conversation as it was shown (agent/api/transcript.py): the owner's messages, the
+        agent's lines and answers, progress, the gate cards (closed) and costs, in order; then the gate asks
+        again. Without a transcript: the requests, gate cards and answers from the checkpoints."""
+        from agent.api.gates import history_gate_event
+        from agent.api.transcript import load, record
         from agent.replay import checkpoint_events, gate_label, seed_history
 
         events = checkpoint_events(self.graph, thread_id)
         seed_history(self.session, events)
-        if events:
-            self.bus.emit("info", text=msg("history.title"))
-        for e in events:
-            if e["role"] == "user":
-                self.bus.emit("user", text=e["text"], gate=gate_label(e.get("gate", "")), history=True)
+        shown = load(thread_id) if shown is None else shown
+        if shown or events:
+            self.bus.emit("info", text=msg("history.title"), history=True)
+        if shown:
+            for n, e in enumerate(shown, 1):
+                data = {k: v for k, v in e.items() if k != "type"}
+                if e["type"] == "gate":
+                    data["gate"] = {**data["gate"], "id": -n, "preview_url": None}
+                self.bus.emit(e["type"], **data, history=True)
+            return
+        rebuilt = []
+        for n, e in enumerate(events, 1):
+            if e["role"] == "gate":
+                rebuilt.append(("gate", {"gate": history_gate_event(e["request"], -n)}))
+            elif e["role"] == "user":
+                rebuilt.append(("user", {"text": e["text"], "gate": gate_label(e.get("gate", ""))}))
             else:
-                self.bus.emit("markdown", text=e["text"])
+                rebuilt.append(("markdown", {"text": e["text"]}))
+        for type_, data in rebuilt:
+            self.bus.emit(type_, **data, history=True)
+            record(thread_id, {"type": type_, **data})  # the next resume shows it too, before what follows
 
     def new(self, wait: float = 30.0) -> None:
         """A new conversation. A gate that waits is paused first (it stays in /resume)."""

@@ -166,9 +166,11 @@ def _stream(graph, payload, config: dict, resumed_node: str | None) -> None:
         log(node_line(task["name"], task.get("input") or {}))
 
 
-def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = ask, store=None) -> bool:
+def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = ask, store=None,
+              rerun_confirmed: bool = False) -> bool:
     """Run (payload) or continue (payload=None) the session's conversation, answering gates
-    on the way. Errors are reported and never escape. Returns False if the user asked to quit."""
+    on the way. Errors are reported and never escape. Returns False if the user asked to quit.
+    rerun_confirmed: the owner already chose to run the stopped node again (the busy choice 1 or 2)."""
     start = len(session.usage)
     config = graph_config(session)
     keep_running = True
@@ -178,6 +180,8 @@ def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = a
         else:
             snapshot = graph.get_state(config)
             if snapshot.next and not snapshot.interrupts:  # stopped inside a node: run it again
+                if not rerun_confirmed and not confirm_rerun(session, snapshot, ask_fn):
+                    return True
                 stream_until_pause(graph, None, config)
         while True:
             snapshot = graph.get_state(config)
@@ -208,8 +212,9 @@ def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = a
         say(msg("cost_cap.paused"), style="yellow")
         return True
     except ModelsBusyError as busy:
+        mark_stopped(session, graph, config, "busy")
         if handle_busy(busy, session, graph, ask_fn, store):
-            return run_graph(session, graph, None, ask_fn, store)  # the stopped node runs again
+            return run_graph(session, graph, None, ask_fn, store, rerun_confirmed=True)  # the stopped node again
         return True
     except (GateExit, EOFError):
         say(msg("gate.paused"), style="yellow")
@@ -220,6 +225,7 @@ def run_graph(session: Session, graph, payload, ask_fn: Callable[[str], str] = a
         return True
     except Exception as e:
         report_error(e)
+        mark_stopped(session, graph, config, "error")
         return True
     finally:
         if store is not None:
@@ -332,10 +338,81 @@ def finish_package(handler: CommandHandler, graph, keep_going: bool, ask_fn: Cal
 
 
 BUSY_CHOICES = ("1", "2", "3")
+STOP_REASONS = ("busy", "cost", "error")
+
+
+def mark_stopped(session: Session, graph, config: dict, reason: str) -> None:
+    """The run stopped inside a node: keep which and why (Session.history), for the resume notice."""
+    try:
+        snapshot = graph.get_state(config)
+    except Exception:  # noqa: BLE001 - nothing to keep
+        return
+    if snapshot.next and not snapshot.interrupts:
+        session.history.append({"kind": "stopped", "node": snapshot.next[0], "reason": reason})
+
+
+def rerun_cost(node: str, values: dict, session: Session) -> float:
+    """About what running the stopped node again costs: its web searches (paid also on the free
+    profile), plus on a paid profile what that node's model calls cost in this conversation so far."""
+    from agent.llm import active_profile
+    from agent.research import research_config
+
+    per_search = float(research_config().get("search_cost_usd", 0.007))
+    searches = 0
+    if node == "research" and values.get("lesson_type") == "training":
+        from agent.nodes import FOCUS_SEARCHES
+
+        if values.get("research_focus"):
+            searches = FOCUS_SEARCHES
+        elif isinstance(values.get("package_research"), dict):
+            searches = int(values["package_research"].get("max_searches") or 0)
+        else:
+            searches = int(research_config().get("max_searches") or 0)
+    elif node == "package_research":
+        from agent.source_package import PACKAGE_SEARCHES
+
+        searches = PACKAGE_SEARCHES
+    cost = searches * per_search
+    if active_profile() != "free":
+        cost += sum(r.cost for r in session.usage if r.node == node)
+    return round(cost, 3)
+
+
+def rerun_notice(session: Session, node: str) -> str:
+    """What runs again on resume and why: the node the last run stopped in, and the reason kept
+    in the history (models busy, the cost cap, an error), else that it did not finish."""
+    from agent.nodes import node_label
+
+    stopped = next((h for h in reversed(session.history) if h.get("kind") == "stopped"), None)
+    reason = stopped.get("reason") if stopped and stopped.get("node") == node else ""
+    reason_text = msg(f"resume.reason.{reason}" if reason in STOP_REASONS else "resume.reason.unfinished")
+    return msg("resume.rerun", node=node_label(node), reason=reason_text)
+
+
+def confirm_rerun(session: Session, snapshot, ask_fn: Callable[[str], str] = ask) -> bool:
+    """Before a resume runs a stopped node again: say which and why; [Y/N] with the cost if it costs."""
+    node = snapshot.next[0]
+    say(rerun_notice(session, node), style="yellow")
+    cost = rerun_cost(node, dict(snapshot.values or {}), session)
+    if cost <= 0:
+        return True
+    for _ in range(3):
+        try:
+            answer = ask_fn(msg("resume.rerun_ask", cost=cost)).strip().upper()
+        except EOFError:
+            answer = "N"
+        if answer in ("Y", "N"):
+            break
+    else:
+        answer = "N"
+    if answer == "Y":
+        return True
+    say(msg("resume.rerun_declined"), style="yellow")
+    return False
 
 
 def handle_busy(busy, session: Session, graph, ask_fn: Callable[[str], str] = ask, store=None,
-                sleep: Callable[[float], None] | None = None) -> bool:
+                sleep: Callable[[float], None] | None = None, stopped_key: str = "busy.stopped") -> bool:
     """All the free models of a role are rate limited: say so in Hebrew and let the owner choose:
     1 wait a few minutes and try again (a progress line), 2 switch to balanced (the cost and [Y/N]),
     3 stop here (the run is saved for /resume). True = run the stopped node again."""
@@ -365,7 +442,7 @@ def handle_busy(busy, session: Session, graph, ask_fn: Callable[[str], str] = as
         return True
     if choice == "2" and CommandHandler(session, ask_line=ask_fn).model("balanced"):
         return True
-    say(msg("busy.stopped"), style="yellow")
+    say(msg(stopped_key), style="yellow")
     return False
 
 

@@ -147,6 +147,44 @@ def _cli_prompt(request: dict) -> str:
     return msg(f"gate.{gate}.ask")
 
 
+def gate_event(request: dict, gate_id: int) -> dict:
+    """A gate request as the UI's card (no previews: ApiGates adds them for the gate that waits)."""
+    gate_name = request.get("gate") or ""
+    kind = gate_kind(request)
+    return {
+        "id": gate_id,
+        "gate": gate_name,
+        "kind": kind,
+        "title": msg(f"desktop.gate.titles.{'confirm' if kind == 'confirm' else gate_name}")
+        if gate_name or kind == "confirm" else "",
+        "markdown": _lines(f"**{request['change_note']}**" if request.get("change_note") else "",
+                           item_markdown(request)),
+        "change_note": request.get("change_note") or "",
+        "answer": request.get("answer") or "",
+        "question": question_text(request),
+        "back_targets": list(ALLOWED.get(gate_name, ())) if kind == "review" else [],
+        "unverified": request.get("unverified") or [],
+        "motifs": [{"description": m.get("description", ""), "icons": m.get("icons") or []}
+                   for m in request.get("motifs") or []],
+        "lesson_ready": bool(request.get("lesson_ready")),
+        "preview_url": None,
+        "options": gate_options(request),
+        "default_option": "2" if gate_options(request) else None,
+    }
+
+
+def history_gate_event(request: dict, gate_id: int) -> dict:
+    """A gate of a resumed conversation, shown closed in its place (agent/api/runtime.replay)."""
+    try:
+        return gate_event(request if isinstance(request, dict) else {}, gate_id)
+    except Exception:  # noqa: BLE001 - an old request without a field the card needs: its title only
+        gate_name = request.get("gate", "") if isinstance(request, dict) else ""
+        return {"id": gate_id, "gate": gate_name, "kind": "review",
+                "title": msg_or_none(f"desktop.gate.titles.{gate_name}") or "", "markdown": "",
+                "change_note": "", "answer": "", "question": "", "back_targets": [], "unverified": [],
+                "motifs": [], "lesson_ready": False, "preview_url": None, "options": [], "default_option": None}
+
+
 def answer_label(event: dict, answer: dict) -> str:
     """The owner's answer as a chat bubble: free text as typed, a button as a short Hebrew line."""
     text = (answer.get("text") or "").strip()
@@ -217,7 +255,7 @@ class ApiGates:
                  "kind": "choice" if busy else "yesno",
                  "title": msg("desktop.gate.titles.busy" if busy else "desktop.gate.titles.confirm"),
                  "markdown": _plain_question(prompt) if not busy else msg("desktop.ui.busy_text"),
-                 "question": "" if busy else _plain_question(prompt)}
+                 "question": ""}  # the markdown is the question itself; not twice
         if busy:
             event["options"] = [{"value": v, "label": msg(f"desktop.ui.busy_options.{v}")} for v in BUSY_CHOICES]
 
@@ -229,7 +267,7 @@ class ApiGates:
                 value = str(answer.get("choice") or answer.get("text") or "").strip()
                 if value in BUSY_CHOICES:
                     return value
-                raise AskAgain(msg("busy.again"))
+                raise AskAgain(msg("desktop.ui.busy_again"))
             if action in ("yes", "approve"):
                 return "Y"
             if action in ("no", "change", "pause"):
@@ -249,31 +287,10 @@ class ApiGates:
         return self._wait(self._gate_event(request), lambda answer: self.resolve(request, answer))
 
     def _gate_event(self, request: dict) -> dict:
-        gate_name = request.get("gate") or ""
-        kind = gate_kind(request)
-        event = {
-            "id": next(self._ids),
-            "gate": gate_name,
-            "kind": kind,
-            "title": msg(f"desktop.gate.titles.{'confirm' if kind == 'confirm' else gate_name}")
-            if gate_name or kind == "confirm" else "",
-            "markdown": _lines(f"**{request['change_note']}**" if request.get("change_note") else "",
-                               item_markdown(request)),
-            "change_note": request.get("change_note") or "",
-            "answer": request.get("answer") or "",
-            "question": question_text(request),
-            "back_targets": list(ALLOWED.get(gate_name, ())) if kind == "review" else [],
-            "unverified": request.get("unverified") or [],
-            "motifs": [{"description": m.get("description", ""), "icons": m.get("icons") or []}
-                       for m in request.get("motifs") or []],
-            "lesson_ready": bool(request.get("lesson_ready")),
-            "preview_url": None,
-            "options": gate_options(request),
-            "default_option": "2" if gate_options(request) else None,
-        }
-        if kind == "review" and gate_name == "review" and request.get("lesson"):
+        event = gate_event(request, next(self._ids))
+        if event["kind"] == "review" and event["gate"] == "review" and request.get("lesson"):
             event["preview_url"] = self.runtime.export_preview(request["lesson"], request.get("illustrations"))
-        if kind == "review" and gate_name == "structure" and request.get("motifs"):
+        if event["kind"] == "review" and event["gate"] == "structure" and request.get("motifs"):
             event["preview_url"] = self.runtime.motif_preview(request["motifs"], request.get("palette") or {})
         return event
 

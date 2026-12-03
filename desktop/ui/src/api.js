@@ -64,6 +64,7 @@ export function openEvents(onEvent, onState) {
     'files', 'run_started', 'run_finished', 'profile', 'session_new', 'user', 'info'];
   for (const type of types) {
     source.addEventListener(type, (e) => {
+      onState?.(true); // an event arrived: the connection is back, even if onopen was missed after a retry
       try {
         onEvent(JSON.parse(e.data));
       } catch {

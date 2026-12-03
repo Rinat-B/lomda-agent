@@ -43,11 +43,11 @@ export function reducer(state, action) {
       next.files = ev.files;
       break;
     case 'node':
-      next.node = ev.label || ev.name;
+      if (!ev.history) next.node = ev.label || ev.name;
       push({ kind: 'node', label: ev.label || ev.name, name: ev.name, detail: ev.detail });
       break;
     case 'user':
-      push({ kind: 'user', text: ev.text, gate: ev.gate || '' });
+      push({ kind: 'user', text: ev.text, gate: ev.gate || '', history: !!ev.history });
       break;
     case 'line':
       push({ kind: 'line', text: ev.text, style: ev.style });
@@ -75,8 +75,13 @@ export function reducer(state, action) {
       next.profile = ev.profile;
       break;
     case 'gate':
-      next.gate = ev.gate;
-      push({ kind: 'gate', gate: ev.gate });
+      if (ev.history) {
+        // a gate of a resumed conversation: shown closed, in its place
+        next.closedGates = { ...state.closedGates, [ev.gate.id]: true };
+      } else {
+        next.gate = ev.gate;
+      }
+      push({ kind: 'gate', gate: ev.gate, history: !!ev.history });
       break;
     case 'gate_closed':
       next.closedGates = { ...state.closedGates, [ev.gate_id]: true };

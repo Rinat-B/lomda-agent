@@ -41,6 +41,7 @@ class GateIn(BaseModel):
     gate_id: int | None = None
     text: str | None = None
     target: str | None = None
+    choice: str | None = None  # a button of a choice modal (free models busy) or the clarify card's files option
     accepted_facts: list[str] | None = None
     motif_choice: int | None = None
 
@@ -164,6 +165,16 @@ def create_app(runtime: Runtime) -> FastAPI:
                 return _error(409, "busy")
             results.append({"name": f.filename, "added": added})
         return {"ok": all(r["added"] for r in results), "results": results, "files": runtime.files()}
+
+    @app.post("/api/fake/busy")
+    def fake_busy(times: int = 1, where: str = "any"):
+        """--fake-llm only: a fake 429 for the next calls (screenshots of the busy modal and the resume)."""
+        if not runtime.fake:
+            return _error(404, "fake_only")
+        from agent.api.fake_llm import arm_busy
+
+        arm_busy(times, where)
+        return {"ok": True}
 
     @app.post("/api/gate")
     def gate(body: GateIn):

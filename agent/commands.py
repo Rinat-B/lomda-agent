@@ -488,7 +488,7 @@ class CommandHandler:
                 label = gate_label(e.get("gate", ""))
                 line = msg("history.you_at", gate=label, text=e["text"]) if label else msg("history.you", text=e["text"])
                 self.out(line, style="cyan")
-            else:
+            elif e["role"] == "agent":  # the gate cards themselves are shown in the desktop app only
                 self.out(msg("history.agent", text=e["text"]))
         return events
 

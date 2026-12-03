@@ -16,6 +16,7 @@ class EventBus:
         self._events: deque[dict] = deque(maxlen=keep)
         self._next_id = 1
         self._cond = threading.Condition()
+        self.listener = None  # called with each event after it is queued (the conversation's transcript)
 
     def emit(self, type_: str, **data) -> dict:
         with self._cond:
@@ -23,6 +24,8 @@ class EventBus:
             self._next_id += 1
             self._events.append(event)
             self._cond.notify_all()
+        if self.listener is not None:
+            self.listener(event)
         return event
 
     @property

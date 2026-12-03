@@ -39,7 +39,7 @@ def next_event(runtime: Runtime, after: int, types: tuple[str, ...]) -> dict:
     while time.monotonic() < deadline:
         for event in runtime.bus.wait(after, 1.0):
             after = event["id"]
-            if event["type"] in types:
+            if event["type"] in types and not event.get("history"):  # not a resumed conversation's past
                 return event
     raise AssertionError(f"no {types} event")
 

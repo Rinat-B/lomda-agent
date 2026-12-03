@@ -81,10 +81,45 @@ def test_resume_n_shows_the_history_then_the_gate(api):
     gate = next_event(runtime, after, ("gate",))
     assert runtime.session.thread_id == thread and gate["gate"]["gate"] == "topics"
     replayed = [e for e in runtime.bus.wait(after, 0.2) if e["id"] < gate["id"]]
-    users = [e["text"] for e in replayed if e["type"] == "user" and e.get("history")]
+    history = [e for e in replayed if e.get("history")]
+    users = [e["text"] for e in history if e["type"] == "user"]
     assert users[0] == REQUEST and QUESTION in users
-    assert any(e["type"] == "markdown" and "FAKE ANSWER" in e["text"] for e in replayed)  # the agent's answer
+    # 20: the whole conversation as it was shown, not only the owner's messages: node lines, the gate cards
+    # (closed, with ids that cannot clash with the gate that asks now) and the agent's answer, in order
+    kinds = [e["type"] for e in history]
+    assert "node" in kinds and "gate" in kinds and "info" in kinds
+    cards = [e["gate"] for e in history if e["type"] == "gate"]
+    assert all(c["id"] < 0 and c["preview_url"] is None for c in cards)
+    assert any("FAKE ANSWER" in (c.get("answer") or "") for c in cards)  # the agent's answer, on its card
+    assert kinds.index("node") < kinds.index("gate")
     assert any(h.get("kind") == "gate_reply" for h in runtime.session.history)
+
+
+def test_resume_without_a_transcript_rebuilds_cards_from_the_checkpoints(api):
+    """A conversation from the CLI (no desktop transcript): the requests, the gate cards and the answers."""
+    from agent.api.transcript import transcript_path
+
+    client, runtime = api
+    thread, after = pause_at_topics_after_a_question(client, runtime)
+    client.post("/api/sessions/new")
+    transcript_path(thread).unlink()
+    assert client.post("/api/sessions/resume", json={"thread_id": thread}).json() == {"ok": True}
+    gate = next_event(runtime, after, ("gate",))
+    history = [e for e in runtime.bus.wait(after, 0.2) if e["id"] < gate["id"] and e.get("history")]
+    users = [e["text"] for e in history if e["type"] == "user"]
+    assert users[0] == REQUEST and QUESTION in users
+    cards = [e["gate"] for e in history if e["type"] == "gate"]
+    assert cards and cards[0]["gate"] == "type" and all(c["id"] < 0 for c in cards)
+    assert any(c["gate"] == "topics" and c["markdown"] for c in cards)  # the map the owner saw
+    assert any(e["type"] == "markdown" and "FAKE ANSWER" in e["text"] for e in history)
+    # the rebuilt history went into the transcript: a second resume shows it again, then what came after
+    client.post("/api/gate", json={"gate_id": gate["gate"]["id"], "action": "pause"})
+    after = next_event(runtime, gate["id"], ("run_finished",))["id"]
+    client.post("/api/sessions/new")
+    assert client.post("/api/sessions/resume", json={"thread_id": thread}).json() == {"ok": True}
+    again = next_event(runtime, after, ("gate",))
+    second = [e for e in runtime.bus.wait(after, 0.2) if e["id"] < again["id"] and e.get("history")]
+    assert [e["text"] for e in second if e["type"] == "user"][:len(users)] == users
 
 
 def test_a_bare_number_after_the_list_picks_it(api):

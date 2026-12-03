@@ -1,0 +1,32 @@
+[
+  {
+    "finding": 18,
+    "name": "button 3 closes the modal and stops",
+    "ok": true,
+    "detail": "CLI text shown: []"
+  },
+  {
+    "finding": 21,
+    "name": "resume says what runs again and why, [Y/N] with the cost",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "finding": 20,
+    "name": "resume shows the whole conversation",
+    "ok": true,
+    "detail": "14 status lines, 2 closed cards, 6 my bubbles"
+  },
+  {
+    "finding": 18,
+    "name": "buttons 1 and 2 answer the modal and the run goes on",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "finding": "-",
+    "name": "retries",
+    "ok": true,
+    "detail": "file read timed out once; dropped again"
+  }
+]

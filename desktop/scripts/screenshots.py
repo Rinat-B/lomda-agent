@@ -9,6 +9,12 @@ desktop/ui/dist) and save screenshots to evals/results/desktop/.
   5. "create summary" makes a real summary;
   6. the lesson is saved and opens inside the app.
 
+--rc5 runs the rc4 findings 18, 20, 21 (evals/results/desktop/rc5/, with results.json):
+  18. a fake 429 opens the "free models busy" modal; each of its three buttons answers it (1 tries again,
+      2 switches to balanced after its yes, 3 stops), and no CLI text (1/2/3, [Y/N], /resume) is shown;
+  20. "continue a conversation" shows the whole conversation: node lines, the gate cards, my messages;
+  21. resuming a run stopped inside a node says what runs again and why, and asks [Y/N] with the cost.
+
     .venv\\Scripts\\python desktop\\scripts\\screenshots.py [--url http://127.0.0.1:8800]
 """
 
@@ -228,11 +234,155 @@ def acceptance(url: str) -> int:
     return 0 if len(results) == 6 and all(r["ok"] for r in results) else 1
 
 
+CLI_ONLY = ("כתבו 1, 2 או 3", "[Y/N]", "/resume", "1 = ", "2 = ")
+
+
+def rc5(url: str) -> int:
+    out = OUT / "rc5"
+    out.mkdir(parents=True, exist_ok=True)
+    titles = MESSAGES["desktop"]["gate"]["titles"]
+    options = UI["busy_options"]
+    results: list[dict] = []
+    retries: list[str] = []
+
+    def check(number: int, name: str, ok: bool, detail: str = "") -> None:
+        results.append({"finding": number, "name": name, "ok": bool(ok), "detail": detail})
+        print("PASS" if ok else "FAIL", number, name, detail.encode("ascii", "replace").decode())
+
+    def snap(page: Page, name: str) -> None:
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(out / f"{name}.png"), full_page=False)
+
+    def chat_text(page: Page) -> str:
+        return page.locator(".chat").inner_text() if page.locator(".chat").count() else page.inner_text("body")
+
+    def to_busy_modal(page: Page) -> None:
+        """A new lesson whose first model call after the clarify gate gets a fake 429 from every model."""
+        new_conversation(page)
+        expect(page.locator(".file-list li")).to_have_count(0, timeout=TIMEOUT)  # the new conversation's list
+        drop_file(page, SAMPLE)
+        try:
+            expect(page.locator(".file-list li")).to_have_count(1, timeout=TIMEOUT)
+        except AssertionError:  # a known desktop limitation: a read through MCP can time out; the retry works
+            retries.append("file read timed out once; dropped again")
+            page.keyboard.press("Escape")
+            drop_file(page, SAMPLE)
+            expect(page.locator(".file-list li")).to_have_count(1, timeout=TIMEOUT * 2)
+        expect(page.locator(".status")).to_have_text(UI["status_idle"], timeout=TIMEOUT)
+        send(page, REQUEST)
+        wait_card_title(page, titles["type"])
+        click_in_card(page, UI["yes"])
+        wait_card_title(page, titles["clarify"])
+        assert page.request.post(f"{url}/api/fake/busy?times=1").ok
+        click_in_card(page, UI["accept_defaults"])
+        expect(page.get_by_role("dialog")).to_contain_text(titles["busy"], timeout=TIMEOUT)
+
+    def resume_first(page: Page) -> None:
+        page.get_by_role("button", name=UI["resume"], exact=True).click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog.locator(".resume-list li").first).to_be_visible(timeout=TIMEOUT)
+        dialog.locator(".resume-list li").first.get_by_role("button").click()
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge")
+        page = browser.new_page(viewport={"width": 1366, "height": 900})
+        try:
+            page.goto(url)
+            expect(page.locator(".composer textarea")).to_be_visible(timeout=TIMEOUT)
+
+            # 18, button 3: stop. The modal closes, the chat says so in desktop words.
+            to_busy_modal(page)
+            snap(page, "18a_busy_modal")
+            modal_answer(page, options["3"])
+            expect(page.locator(".status")).to_have_text(UI["status_idle"], timeout=TIMEOUT)
+            snap(page, "18b_after_button_3_stopped")
+            text = chat_text(page)
+            cli = [c for c in CLI_ONLY if c in text]
+            check(18, "button 3 closes the modal and stops", he("desktop.ui.busy_stopped")[:30] in text and not cli,
+                  f"CLI text shown: {cli}")
+
+            # 21 + 20: continue it. The notice says what runs again and why, [Y/N] with the cost in a modal.
+            new_conversation(page)
+            resume_first(page)
+            dialog = page.get_by_role("dialog")
+            expect(dialog).to_contain_text("$", timeout=TIMEOUT)
+            notice = he("resume.rerun", node=he("report.nodes.research"), reason=he("resume.reason.busy"))
+            expect(page.locator(".chat, body").first).to_contain_text(notice[:25], timeout=TIMEOUT)
+            snap(page, "21a_resume_says_why_and_asks_the_cost")
+            modal_answer(page, UI["no"])
+            expect(page.locator(".status")).to_have_text(UI["status_idle"], timeout=TIMEOUT)
+            declined = he("resume.rerun_declined")[:25] in chat_text(page)
+            snap(page, "21b_no_keeps_it_stopped")
+            new_conversation(page)
+            resume_first(page)
+            modal_answer(page, UI["yes"])
+            wait_card_title(page, titles["topics"])
+            snap(page, "21c_yes_runs_research_again_to_gate_1")
+            check(21, "resume says what runs again and why, [Y/N] with the cost", declined, "")
+
+            # 20: the resumed chat has the whole conversation, in order (top of the chat)
+            nodes = page.locator(".status-line").count()
+            cards = page.locator(".gate-card.closed").count()
+            mine = my_bubbles(page)
+            page.locator(".gate-card.closed").first.scroll_into_view_if_needed()
+            snap(page, "20a_resumed_history_cards_and_nodes")
+            page.locator(".msg.user .bubble").first.scroll_into_view_if_needed()
+            snap(page, "20b_resumed_history_top")
+            check(20, "resume shows the whole conversation", nodes > 3 and cards >= 2 and REQUEST in mine,
+                  f"{nodes} status lines, {cards} closed cards, {len(mine)} my bubbles")
+
+            # 18, button 1: try again; the run goes on to gate 1
+            to_busy_modal(page)
+            modal_answer(page, options["1"])
+            wait_card_title(page, titles["topics"])
+            snap(page, "18c_after_button_1_tried_again")
+            ok1 = not [c for c in CLI_ONLY if c in chat_text(page)]
+
+            # 18, button 2: balanced, after its own yes/no
+            to_busy_modal(page)
+            page.get_by_role("dialog").get_by_role("button", name=options["2"], exact=True).click()
+            # the busy modal gives way to its own yes/no right away (the same dialog element, new content)
+            expect(page.get_by_role("dialog")).to_contain_text("balanced", timeout=TIMEOUT)
+            snap(page, "18d_button_2_asks_before_balanced")
+            dialog = page.get_by_role("dialog")
+            dialog.get_by_role("button", name=UI["yes"], exact=True).click()
+            extra = []
+            for _ in range(5):  # any further [Y/N] on the way (shown, answered yes, recorded)
+                card = page.locator(".gate-card.active .gate-badge")
+                page.wait_for_timeout(1500)
+                if card.count() and card.first.inner_text() == titles["topics"]:
+                    break
+                if dialog.count() and dialog.is_visible():
+                    extra.append(" ".join(dialog.inner_text()[:80].split()))
+                    snap(page, f"18e_extra_question_{len(extra)}")
+                    dialog.get_by_role("button", name=UI["yes"], exact=True).click()
+            wait_card_title(page, titles["topics"])
+            snap(page, "18e_after_button_2_balanced")
+            retries.extend(f"button 2: another question on the way: {x}" for x in extra)
+            ok2 = not [c for c in CLI_ONLY if c in chat_text(page)]
+            check(18, "buttons 1 and 2 answer the modal and the run goes on", ok1 and ok2, "")
+            page.request.post(f"{url}/api/model", data={"profile": "free"})
+        except Exception as e:  # noqa: BLE001 - record the failure with a screenshot
+            import traceback
+
+            snap(page, "99_failure")
+            where = [f"line {f.lineno}" for f in traceback.extract_tb(e.__traceback__) if f.name == "rc5"]
+            check(0, "run stopped", False, f"{type(e).__name__} at {', '.join(where)}: {str(e)[:200]}")
+        finally:
+            browser.close()
+    results.append({"finding": "-", "name": "retries", "ok": True, "detail": "; ".join(retries) or "none"})
+    (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0 if len(results) == 5 and all(r["ok"] for r in results) else 1
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8800")
     parser.add_argument("--acceptance", action="store_true", help="the rc3 acceptance list (rc3/, results.json)")
+    parser.add_argument("--rc5", action="store_true", help="the rc4 findings 18, 20, 21 (rc5/, results.json)")
     args = parser.parse_args()
+    if args.rc5:
+        raise SystemExit(rc5(args.url))
     if args.acceptance:
         raise SystemExit(acceptance(args.url))
     OUT.mkdir(parents=True, exist_ok=True)
