@@ -9,10 +9,13 @@ transcript (started in the CLI, or before this file existed) are rebuilt from th
 """
 
 import json
+import threading
 from pathlib import Path
 
 SHOWN = ("user", "line", "info", "markdown", "error", "node", "cost_line", "gate", "lesson_saved")
 FOLDER = "transcripts"
+# A run that was paused may still be writing while a resume reads the file.
+_LOCK = threading.Lock()
 
 
 def transcript_path(thread_id: str) -> Path:
@@ -31,7 +34,7 @@ def record(thread_id: str, event: dict) -> None:
     try:
         path = transcript_path(thread_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:
+        with _LOCK, path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(data, ensure_ascii=False, default=str) + "\n")
     except OSError:
         pass
@@ -42,7 +45,10 @@ def load(thread_id: str) -> list[dict]:
     if not path.exists():
         return []
     events = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    with _LOCK:
+        raw = path.read_bytes()
+    # A line cut short by a crash is not valid JSON and is skipped, so a cut character must not fail.
+    for line in raw.decode("utf-8", errors="replace").splitlines():
         try:
             events.append(json.loads(line))
         except json.JSONDecodeError:
