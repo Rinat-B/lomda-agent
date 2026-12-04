@@ -951,16 +951,36 @@ def topics_change_note(before: list[dict] | None, after: list[dict], feedback: s
         return None
     old, new = [t["name"] for t in before], [t["name"] for t in after]
     old_sources, new_sources = _source_keys(before), _source_keys(after)
-    added = [t["name"] for t in after if t["name"] not in old and _source_keys([t]) - old_sources]
-    removed = [t["name"] for t in before if t["name"] not in new and _source_keys([t]) - new_sources]
+    # finding 19: a topic that kept sources of an earlier topic and gained a web source is that topic,
+    # expanded; not a new topic plus a removed one
+    expanded, kept_old = [], set()
+    for t in after:
+        keys = _source_keys([t])
+        web = [loc for loc in t.get("sources") or [] if loc.get("url")
+               and json.dumps(loc, sort_keys=True, ensure_ascii=False) not in old_sources]
+        if not web:
+            continue
+        origin = next((b for b in before if b["name"] == t["name"]), None) or next(
+            (b for b in before if b["name"] not in new and _source_keys([b]) & keys), None)
+        if origin is None or not (_source_keys([origin]) & keys):
+            continue
+        expanded.append((t["name"], sorted({loc.get("file") or "" for loc in web})))
+        kept_old.add(origin["name"])
+    done_new = {name for name, _ in expanded}
+    added = [t["name"] for t in after if t["name"] not in old and t["name"] not in done_new
+             and _source_keys([t]) - old_sources]
+    removed = [t["name"] for t in before if t["name"] not in new and t["name"] not in kept_old
+               and _source_keys([t]) - new_sources]
     # new names over sources the map already had, and old names whose sources are still on the map
-    same_new = [t["name"] for t in after if t["name"] not in old and t["name"] not in added]
-    same_gone = [t["name"] for t in before if t["name"] not in new and t["name"] not in removed]
+    same_new = [t["name"] for t in after if t["name"] not in old and t["name"] not in added and t["name"] not in done_new]
+    same_gone = [t["name"] for t in before if t["name"] not in new and t["name"] not in removed
+                 and t["name"] not in kept_old]
     renamed = min(len(same_new), len(same_gone))
     parts = []
     if focus_facts:
         parts.append(msg("gate.change.research_found", count=len(focus_facts),
                          sites=", ".join(sorted({f.get("site", "") for f in focus_facts}))))
+    parts += [msg("gate.change.expanded", name=name, sites=", ".join(sites)) for name, sites in expanded]
     if added:
         parts.append(msg("gate.change.added", items=", ".join(added)))
     if removed:
@@ -971,7 +991,7 @@ def topics_change_note(before: list[dict] | None, after: list[dict], feedback: s
         parts.append(msg("gate.change.split", items=", ".join(same_new[renamed:])))
     if len(same_gone) > renamed:
         parts.append(msg("gate.change.merged", items=", ".join(same_gone[renamed:])))
-    if not added and not removed and not same_new and not same_gone:
+    if not added and not removed and not same_new and not same_gone and not expanded:
         reworded = sum(1 for a, b in zip(before, after) if a != b)
         if old != new and sorted(old) == sorted(new):
             parts.append(msg("gate.change.reordered"))
