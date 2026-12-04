@@ -17,6 +17,7 @@ since compliance lessons are built only from it.
     scope_check (build, no files) -> package_type -> package_offer -> package_research -> gate_package -> END
 """
 
+import re
 from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -167,3 +168,31 @@ def format_package(request: dict) -> str:
 
 def is_package_file(path: str | Path) -> bool:
     return Path(path).name == PACKAGE_FILE
+
+
+_LINK = re.compile(r"\[([^\]]*)\]\((https?://[^)\s]+)\)")
+
+
+def web_locators(chunks: list[dict]) -> list[dict]:
+    """The package file's chunks named by their web source (finding 16): each fact's paragraphs (its
+    "## N." heading, quote and link) get the site, the link and the page title in their locator, so the
+    gates, the lesson and the report say "osh.org.il" and not "web_sources.md, paragraph 7"."""
+    from agent.research import domain_of
+
+    groups: list[list[dict]] = []
+    for chunk in chunks:
+        if chunk.get("kind") == "heading" and chunk["text"].startswith("## "):
+            groups.append([])
+        if groups:
+            groups[-1].append(chunk)
+    out = {id(c): c for c in chunks}
+    for group in groups:
+        link = next((m for c in group for m in [_LINK.search(c["text"])] if m), None)
+        if link is None:
+            continue
+        title, url = link.group(1).strip(), link.group(2)
+        site = domain_of(url) or url
+        for c in group:
+            out[id(c)] = {**c, "locator": {"file": site, "url": url, "title": title or site,
+                                           "paragraph": c["locator"].get("paragraph", 1)}}
+    return [out[id(c)] for c in chunks]

@@ -1,7 +1,7 @@
 """CLI commands (help, /add, /files, /cost, /new, /quit) and file-path detection."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -165,6 +165,10 @@ class CommandHandler:
         source = self._read_source(path)
         if source is None:
             return False
+        from agent.source_package import is_package_file, web_locators
+
+        if is_package_file(path):  # a lesson without a file: its facts are named by their sites
+            source = replace(source, chunks=web_locators(source.chunks))
         self._guard_source(path, source)
         self.session.add_file(path, source)
         if self.store is not None:
