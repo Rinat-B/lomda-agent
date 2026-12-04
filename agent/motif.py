@@ -119,8 +119,11 @@ def candidates(title: str, motif_ideas: list[str], lesson_type: str, palette: di
     one per model; an invalid reply gets one retry with the error."""
     from langchain_core.messages import AIMessage, HumanMessage
 
-    def one(model: str) -> dict:
+    def one(model: str, avoid: list[str] | None = None) -> dict:
         prompt = messages(title, motif_ideas, lesson_type)
+        if avoid:  # the other candidate drew these: a second candidate that looks the same is no choice
+            prompt = prompt + [HumanMessage(f"The other candidate already uses the icons {avoid}. Choose a "
+                                            "different idea with different icons; do not use any of those.")]
         error = ""
         for _ in range(2):
             result = call(prompt, model)
@@ -145,7 +148,24 @@ def candidates(title: str, motif_ideas: list[str], lesson_type: str, palette: di
             raise
         except Exception as e:  # noqa: BLE001 - the other candidate may still come
             failed[model] = f"{type(e).__name__}: {e}"
+    if len(out) == 2 and same_icons(out[0], out[1]):  # two candidates that look the same: ask once more
+        try:
+            again = one(out[1]["model"], avoid=out[0]["icons"])
+        except ModelsBusyError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            again = None
+            failed[out[1]["model"]] = f"{type(e).__name__}: {e}"
+        if again is not None and not same_icons(out[0], again):
+            out[1] = again
+        else:  # still the same: one candidate, and the gate says why
+            out = [{**out[0], "alone": "duplicate"}]
     return out, failed
+
+
+def same_icons(a: dict, b: dict) -> bool:
+    """Two candidates draw the same emblem when their icon sets match (the order does not matter)."""
+    return set(a.get("icons") or []) == set(b.get("icons") or [])
 
 
 def preview_html(cands: list[dict], palette: dict) -> str:

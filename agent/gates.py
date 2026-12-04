@@ -212,9 +212,10 @@ def format_unverified(facts: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def ask_accepted_facts(facts: list[dict], ask: Callable[[str], str], say: Callable[..., None]) -> list[str]:
-    """The unverified facts the owner marks to include: numbers, or Enter for none (after three
-    answers that are neither, none)."""
+def ask_accepted_facts(facts: list[dict], ask: Callable[[str], str], say: Callable[..., None]) -> list[str] | str:
+    """The unverified facts the owner marks to include: numbers, or Enter for none. Words that are not
+    numbers are returned as they are, for the gate's classifier; numbers out of range ask again (three
+    times, then none)."""
     for _ in range(3):
         text = _read(ask, msg("gate.structure.unverified_ask")).strip()
         if not text:
@@ -222,7 +223,10 @@ def ask_accepted_facts(facts: list[dict], ask: Callable[[str], str], say: Callab
         numbers = [n.strip() for n in re.split(r"[,\s]+", text) if n.strip()]
         if all(n.isdigit() and 1 <= int(n) <= len(facts) for n in numbers):
             return [facts[int(n) - 1]["id"] for n in dict.fromkeys(numbers)]
-        say(msg("gate.structure.unverified_again"), style="yellow")
+        if any(n.isdigit() for n in numbers) and all(n.isdigit() for n in numbers):
+            say(msg("gate.structure.unverified_again"), style="yellow")
+            continue
+        return text
     return []
 
 
@@ -265,22 +269,28 @@ def format_screens_note(note: dict) -> str:
 
 
 def format_motifs(motifs: list[dict]) -> str:
-    lines = [msg("gate.structure.motif_candidates_title"), ""]
+    alone = len(motifs) == 1 and motifs[0].get("alone") == "duplicate"
+    lines = [msg("gate.structure.motif_candidates_title_one" if alone else "gate.structure.motif_candidates_title"), ""]
     lines += [msg("gate.structure.motif_candidate", index=i, text=m["description"], icons=", ".join(m.get("icons") or []))
               for i, m in enumerate(motifs, 1)]
     return "\n".join(lines)
 
 
-def ask_motif_choice(count: int, ask: Callable[[str], str], say: Callable[..., None]) -> int:
-    """The chosen candidate's index (Enter or Y = the first; after 3 unclear answers, the first)."""
+def ask_motif_choice(count: int, ask: Callable[[str], str], say: Callable[..., None]) -> int | str:
+    """The chosen candidate's index (Enter or Y = the first), or the owner's words when they wrote
+    something else ("the motifs are the same", "suggest others"): free text for the gate's classifier,
+    never the first candidate by default. A number out of range asks again (three times, then the first)."""
     for _ in range(3):
         text = _read(ask, msg("gate.structure.motif_ask", count=count)).strip()
         decision = parse_decision(text)
-        if not text or (decision is not None and decision.explicit and decision.approved):
+        if not text or (decision is not None and decision.explicit and decision.approved and not decision.feedback):
             return 0
-        if text.isdigit() and 1 <= int(text) <= count:
-            return int(text) - 1
-        say(msg("gate.structure.motif_again", count=count), style="yellow")
+        if text.isdigit():
+            if 1 <= int(text) <= count:
+                return int(text) - 1
+            say(msg("gate.structure.motif_again", count=count), style="yellow")
+            continue
+        return text
     return 0
 
 
@@ -327,9 +337,15 @@ def ask_review_gate(request: dict, ask: Callable[[str], str], show: Callable[[st
         if decision.approved:
             reply = {"approved": True, "feedback": decision.feedback}
             if request.get("unverified") and not request.get("answer"):
-                reply["accepted_facts"] = ask_accepted_facts(request["unverified"], ask, say)
-            if request.get("motifs"):
-                reply["motif_choice"] = ask_motif_choice(len(request["motifs"]), ask, say)
+                facts = ask_accepted_facts(request["unverified"], ask, say)
+                if isinstance(facts, str):
+                    return {"text": facts}
+                reply["accepted_facts"] = facts
+            if len(request.get("motifs") or []) > 1:
+                choice = ask_motif_choice(len(request["motifs"]), ask, say)
+                if isinstance(choice, str):  # words, not a number: the classifier reads them
+                    return {"text": choice, **({"accepted_facts": reply["accepted_facts"]} if "accepted_facts" in reply else {})}
+                reply["motif_choice"] = choice
             return reply
         feedback = decision.feedback
         while not feedback:

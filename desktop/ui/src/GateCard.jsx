@@ -26,7 +26,8 @@ export default function GateCard({ gate, active, onAnswer, onBack, onPreview }) 
   };
 
   const approve = () => {
-    const answer = { action: 'approve' };
+    // words typed in the box go with the button: the agent reads them (question, change or approval)
+    const answer = { action: 'approve', ...(text.trim() ? { text } : {}) };
     if (gate.motifs.length) answer.motif_choice = motif;
     if (gate.unverified.length) answer.accepted_facts = facts;
     send(answer);
@@ -129,7 +130,7 @@ export default function GateCard({ gate, active, onAnswer, onBack, onPreview }) 
                 rows={2}
               />
               <div className="btn-row">
-                <button type="button" className="btn primary" disabled={sending} onClick={() => send({ action: 'approve' })}>
+                <button type="button" className="btn primary" disabled={sending} onClick={() => send({ action: 'approve', ...(text.trim() ? { text } : {}) })}>
                   {t('accept_defaults')}
                 </button>
                 <button

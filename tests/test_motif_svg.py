@@ -80,7 +80,9 @@ def test_two_candidates_come_from_two_model_families_in_parallel():
 
     def call(messages, model):
         asked.append(model)
-        return make_result(text='{"idea": "דרך בחורף", "icons": ["car"], "accent": "primary", "layout": "badge"}', model=model)
+        icon = "car" if model.startswith("baidu") else "route"  # two different emblems: no second request
+        return make_result(text='{"idea": "דרך בחורף", "icons": ["%s"], "accent": "primary", "layout": "badge"}' % icon,
+                           model=model)
 
     writers = ["baidu/a:free", "baidu/b:free", "nvidia/c:free"]
     found, failed = motif.candidates("נהיגה בחורף", ["רכב"], "training", PALETTES["training"], call, writers)

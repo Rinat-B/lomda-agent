@@ -1312,7 +1312,10 @@ def _review_gate(gate: str, state: AgentState, config: RunnableConfig, extra: di
                     "gate_answer": msg(f"gate.{state['pending']['kind']}.declined") + "\n\n" + still_here(gate)}
 
     if "text" in reply:
-        return _gate_text(gate, state, config, reply["text"])
+        update = _gate_text(gate, state, config, reply["text"])
+        if update.get("approved"):  # the classifier read an approval: the choices made with it hold
+            update.update({k: reply[k] for k in ("accepted_facts", "motif_choice") if k in reply})
+        return update
     if gate == "topics" and reply.get("approved") is False and asks_for_web(reply.get("feedback")):
         # "change" with a request for the web (the desktop's change box, or N and a comment in the CLI):
         # the change path never reached the classifier, so the request went straight to topic_map

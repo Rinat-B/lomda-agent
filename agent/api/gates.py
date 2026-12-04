@@ -356,6 +356,8 @@ class ApiGates:
                 reply["accepted_facts"] = [f for f in answer.get("accepted_facts") or [] if f in known]
             return reply
         if kind == "type":
+            if action in ("approve", "yes") and text:  # typed text with the button: the classifier reads it
+                return {"text": text}
             if action in ("approve", "yes"):
                 return {"confirm": True}
             if action in ("change", "no") and not text:
@@ -375,7 +377,9 @@ class ApiGates:
             raise AskAgain(msg("desktop.errors.empty_text"))
         # the review gates: topics, structure, review
         if action in ("approve", "yes"):
-            reply: dict = {"approved": True, "feedback": text}
+            # typed text with the approve button is free text: the classifier decides (question, change,
+            # approve), never a silent approval; the card's choices go with it for an approval
+            reply: dict = {"text": text} if text else {"approved": True, "feedback": ""}
             if request.get("unverified") and not request.get("answer"):
                 known = {f["id"] for f in request["unverified"]}
                 reply["accepted_facts"] = [f for f in answer.get("accepted_facts") or [] if f in known]

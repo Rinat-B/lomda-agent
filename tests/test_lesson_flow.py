@@ -3,6 +3,7 @@
 All model calls are faked; the real graph runs with its in-memory checkpointer.
 """
 
+import threading
 import json
 from pathlib import Path
 
@@ -169,6 +170,7 @@ def structure_json_reply(user: str, extra: bool = False, ids=("U1",)) -> str:
 
 
 FAKE_MOTIF = '{"idea": "Winter road", "icons": ["car", "route"], "accent": "primary", "layout": "pair"}'
+FAKE_MOTIFS = [FAKE_MOTIF, '{"idea": "Safe arrival", "icons": ["flag"], "accent": "accent", "layout": "badge"}']
 EMPTY_LOGIC_TABLE = ('{"source_rules": [], "decisions": [], "numbers": [], "choices": [], "cause_effect": [], '
                      '"feedback": [], "situation": {"name_missing": ""}}')
 
@@ -333,6 +335,8 @@ class FakeModel:
         self.timeouts: list = []
         self.invalid_first = invalid_first
         self.lesson_type = lesson_type
+        self.motif_models: dict[str, int] = {}
+        self.motif_lock = threading.Lock()
 
     def __call__(self, messages, **kwargs):
         self.timeouts.append(kwargs.get("timeout"))
@@ -376,8 +380,11 @@ class FakeModel:
             return make_result(text=FAKE_ILLUSTRATION)
         if kind == "illustration_logic":
             return make_result(text=EMPTY_LOGIC_TABLE)
-        if kind == "motif":
-            return make_result(text=FAKE_MOTIF, model=kwargs.get("models", ["m/free"])[0])
+        if kind == "motif":  # each writer model draws another emblem, as two real models do
+            model = kwargs.get("models", ["m/free"])[0]
+            with self.motif_lock:
+                index = self.motif_models.setdefault(model, len(self.motif_models))
+            return make_result(text=FAKE_MOTIFS[index % len(FAKE_MOTIFS)], model=model)
         if kind == "illustration_design":
             return make_result(text='{"title": "New idea", "description": "The learner drags a marker and sees the distance."}')
         if kind == "research_ideas":

@@ -23,7 +23,7 @@ def test_why_these_motifs_at_gate_2_is_answered_from_their_descriptions(monkeypa
     assert "reason for each" in answer_prompts[-1]
     last = session_with_deck.last_run
     assert last["reasons"]["motifs"] == [c["description"] for c in last["motif_candidates"]]
-    assert all(IDEA in r for r in last["reasons"]["motifs"])
+    assert IDEA in last["reasons"]["motifs"][0] and len(set(last["reasons"]["motifs"])) == 2  # two different emblems
 
 
 def test_reasons_after_the_run_include_the_motifs(monkeypatch, session_with_deck):
@@ -33,7 +33,8 @@ def test_reasons_after_the_run_include_the_motifs(monkeypatch, session_with_deck
     from tests.test_lesson_flow import scripted
 
     run_question("build me a lesson from the deck", session_with_deck, graph, ask_fn=scripted(["Y", "Y", "Y"]))
-    assert f"Motif candidate 2: {IDEA}" in reasons_text(graph, session_with_deck)
+    text = reasons_text(graph, session_with_deck)
+    assert f"Motif candidate 1: {IDEA}" in text and "Motif candidate 2: " in text
 
 
 def test_item_text_falls_back_to_the_candidates():
