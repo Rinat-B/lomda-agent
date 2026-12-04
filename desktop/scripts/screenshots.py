@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "evals" / "results" / "desktop"
 UI = json.loads((ROOT / "agent" / "assets" / "messages_he.json").read_text(encoding="utf-8"))["desktop"]["ui"]
 SAMPLE = ROOT / "tests" / "fixtures" / "sample.pptx"
+UI_APPROVED = json.loads((ROOT / "agent" / "assets" / "messages_he.json").read_text(encoding="utf-8"))["desktop"]["you"]["approved"]
 TIMEOUT = 60_000
 
 
@@ -231,7 +232,7 @@ def acceptance(url: str) -> int:
         finally:
             browser.close()
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0 if len(results) == 6 and all(r["ok"] for r in results) else 1
+    return 0 if len(results) == 8 and all(r["ok"] for r in results) else 1
 
 
 CLI_ONLY = ("כתבו 1, 2 או 3", "[Y/N]", "/resume", "1 = ", "2 = ")
@@ -380,6 +381,25 @@ def rc5(url: str) -> int:
                   cut >= 1 and toggles.count() == cut and opened and closed_again,
                   f"{cut} cut of {cards} closed cards, {toggles.count()} buttons, opened={opened}, closed={closed_again}")
 
+            # 1 and 2: the structure gate with two different motifs; words typed with the approve button are read,
+            # never a silent approval, and the bubble shows them as typed
+            wait_card_title(page, titles["structure"])
+            card = page.locator(".gate-card.active")
+            motifs = [t.strip() for t in card.locator(".gate-choice .choice").all_inner_texts()]
+            snap(page, "01_structure_gate_two_motifs")
+            same = "המוטיבים זהים"
+            click_in_card(page, UI["change"])
+            card.locator("textarea").fill(same)
+            click_in_card(page, UI["approve"])
+            expect(page.locator(".msg.user .bubble").last).to_have_text(same, timeout=TIMEOUT)
+            wait_card_title(page, titles["structure"])  # the change was read: the structure gate asks again
+            snap(page, "01_typed_words_with_approve_are_read")
+            bubbles = my_bubbles(page)
+            check(1, "words typed with approve go to the classifier; the bubble shows them",
+                  bubbles[-1] == same and UI_APPROVED not in bubbles[-1:], f"last bubble: {bubbles[-1][:40]}")
+            check(2, "two motif candidates that differ", len(motifs) == 2 and len(set(motifs)) == 2,
+                  " | ".join(m[:30] for m in motifs))
+
         except Exception as e:  # noqa: BLE001 - record the failure with a screenshot
             import traceback
 
@@ -390,7 +410,7 @@ def rc5(url: str) -> int:
             browser.close()
     results.append({"finding": "-", "name": "retries", "ok": True, "detail": "; ".join(retries) or "none"})
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0 if len(results) == 6 and all(r["ok"] for r in results) else 1
+    return 0 if len(results) == 8 and all(r["ok"] for r in results) else 1
 
 
 def main() -> None:

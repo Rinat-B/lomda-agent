@@ -30,6 +30,18 @@
     "detail": "1 cut of 3 closed cards, 1 buttons, opened=True, closed=True"
   },
   {
+    "finding": 1,
+    "name": "words typed with approve go to the classifier; the bubble shows them",
+    "ok": true,
+    "detail": "last bubble: המוטיבים זהים"
+  },
+  {
+    "finding": 2,
+    "name": "two motif candidates that differ",
+    "ok": true,
+    "detail": "אפשרות 1 Winter road | אפשרות 2 Safe arrival"
+  },
+  {
     "finding": "-",
     "name": "retries",
     "ok": true,
