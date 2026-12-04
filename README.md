@@ -8,6 +8,85 @@ goes through OpenRouter.
 The agent talks to its user in Hebrew; code, docs and prompts are in English. The full
 design and the decisions behind it are in [docs/SPEC.md](docs/SPEC.md) (Hebrew).
 
+## בעברית: מה זה, איך מריצים, ומה המגבלות
+
+**מה הסוכן עושה ולמי.** הסוכן מיועד לבעלי תוכן בארגון: ממוני בטיחות, יועצים משפטיים ומנהלי הדרכה. הוא הופך חומר מקור (מצגת, מסמך Word, PDF או טקסט) ללומדה אינטראקטיבית בעברית, שנפתחת בכל דפדפן גם בלי אינטרנט. אפשר גם לבנות לומדת הכשרה בלי קובץ, מעובדות מאומתות מהרשת. בכל שלב מרכזי בעל התוכן מאשר: מפת הנושאים, מבנה המסכים, והלומדה המלאה לפני השמירה.
+
+**ארכיטקטורה בקצרה.**
+- **גרף:** LangGraph, התרשים המלא מופיע למטה ב-"The graph".
+- **השלבים:** סיווג הבקשה, סוג הלומדה, מחקר ברשת (בהכשרה), מפת נושאים, מבנה, כתיבה, המחשות, בדיקות ותיקון, ושמירה.
+- **שלושה שערי HITL:** `interrupt` לכל שער. אפשר לאשר, לבקש שינוי, לשאול, לחזור אחורה או לבטל.
+- **[Y/N] לפני פעולות רגישות:** הרצת קוד, כתיבת קבצים, חיפוש בתשלום וחריגה מתקרת העלות.
+- **בודקים:** בדיקות בקוד ובדיקות של מודל: ביסוס במקור, עברית, שאלות, המחשות ותרשימים.
+- **הרחבות:** MCP (שרת קריאת קבצים משלנו), RAG, חיפוש ברשת עם אימות ציטוט מול הדף, והרצת קוד (בדיקת ההמחשות בדפדפן). ניטור ב-LangSmith.
+
+**הורדה והרצה.** כל הקבצים נמצאים ב-[Release v1.0.0](https://github.com/Rinat-B/lomda-agent/releases/tag/v1.0.0).
+- **CLI:** מורידים את `agent.zip` ומחלצים, או מורידים את `agent.exe` לבד. מעתיקים את `.env.example` ל-`.env` ליד ה-exe, ושמים בו את המפתח. מריצים בטרמינל.
+  - אם Windows SmartScreen עוצר את ההרצה: "More info" ואז "Run anyway". פירוט ב-[QUICKSTART.txt](QUICKSTART.txt).
+- **Desktop:** מריצים את `LomdaBuilder-Setup.exe`. ההתקנה למשתמש הנוכחי, בלי הרשאות מנהל. בפתיחה הראשונה נכנסים ל"הגדרות" ומדביקים את מפתח OpenRouter.
+- **מפתח OpenRouter:** כל משתמש צריך מפתח משלו מ-openrouter.ai.
+  - פרופיל `free` (ברירת המחדל) לא עולה כסף על המודלים. רק חיפוש ברשת עולה, כ-$0.007 לחיפוש, ועד 12 חיפושים ללומדה.
+  - `MAX_COST_USD` היא תקרת ההוצאה לריצה, וברירת המחדל שלה 1.5$. לפני חריגה הסוכן שואל [Y/N].
+  - LangSmith הוא אופציונלי.
+
+**פקודות ה-CLI.**
+- `help` או `?`: מדריך קצר.
+- `/add <נתיב>`: הוספת קובץ. גם נתיב שכתוב בתוך הודעה מזוהה.
+- `/files`: הקבצים בשיחה.
+- `/mcp` ו-`/mcp auth <שם>`: שרתי ה-MCP הפעילים, והזנת אוטנטיקציה בשורה מוסתרת.
+- `/cost`: עלות ושימוש.
+- `/summary [נתיב]`: ייצוא תקציר השיחה לקובץ טקסט.
+- `/model`: החלפת פרופיל המודלים.
+- `/resume`: המשך שיחה שנעצרה.
+- `/new` ו-`/quit`: שיחה חדשה ויציאה.
+
+דוגמת שיחה קצרה:
+
+```text
+> /add C:\docs\short_winter.pptx
+> בנה לי לומדה מהמצגת
+[INFO] Entering Node: scope_check — סיווג הבקשה
+[INFO] Entering Node: classify_type — סוג הלומדה
+לומדת הכשרה? [Y/N]: Y
+...
+[INFO] Entering Node: gate_topics — אישור מפת נושאים
+לאשר את מפת הנושאים? [Y/N]: למה בחרת את הנושא השלישי?
+...
+[COST] קריאות=41 | ... | עלות=$0.084
+```
+
+**Evals.**
+- **איך מריצים:** `python -m evals.compare_models`, `python -m evals.cost_eval` ו-`python -m evals.scope_eval`.
+- **התוצאות:** כל eval נשמר ב-CSV נפרד: [compare_models.csv](evals/results/compare_models.csv), [cost_eval.csv](evals/results/cost_eval.csv) ו-[scope_eval.csv](evals/results/scope_eval.csv). טבלאות ומסקנות ב-[evals/results/README.md](evals/results/README.md).
+
+| eval | תוצאה עיקרית |
+| --- | --- |
+| השוואת מודלים (שופט קבוע לפי [rubric](evals/rubric.md)) | Sonnet 5.5: ציון 5.0, $0.89 ללומדה. ernie חינמי: 4.62, $0. Gemini 3.8 Flash: 4.75, $0.26 |
+| עלויות | לומדה שלמה: $0 בפועל בחינמי (תיאורטית $2.76), ו-$0.80 עם כותב Sonnet |
+| שאלות מחוץ לתחום | refusal rate 100% בשני הפרופילים (10 שאלות), 0% סירובי שווא, 2/2 הזרקות נתפסו |
+
+**דוגמאות** ב-[examples/](examples/):
+- [holdout_training](examples/holdout_training/): הכשרה.
+- [holdout_compliance](examples/holdout_compliance/): ציות.
+- [internet_compliance](examples/internet_compliance/): מסמך אמיתי מהאינטרנט, גילוי דעת מ-gov.il.
+
+בכל תיקייה יש `index.html` ו-`report.md`.
+
+**צ'קליסט הדרישות (נספח 7):** [docs/REQUIREMENTS_CHECKLIST.md](docs/REQUIREMENTS_CHECKLIST.md).
+
+### מגבלות ידועות
+- **זמני ריצה ב-free:** בשעות עומס כל 429 גורם להמתנה ולמעבר למודל אחר, ולכן לומדה יכולה לקחת שעות במקום עשרות דקות. ריצה שנעצרה ממשיכים ב-`/resume` או ב"המשך שיחה".
+- **בדיקות שלא רצות:** כשהמודלים החינמיים עמוסים, חלק מהבדיקות לא רצות. הדוח אומר את זה במפורש, ובדיקה כזו אף פעם לא נספרת כעוברת. למשל, הבדיקות ב-internet_compliance לא רצו, והלומדה נבדקה ידנית.
+- **חיפוש ברשת עולה כסף** גם בפרופיל free: עד 12 חיפושים, כ-$0.08 ללומדה.
+- **לומדה בלי קובץ:** ההיצמדות לנושא המבוקש, איחוד העובדות לנושאים ותעדוף מקורות ישראליים מבוססים על הנחיות למודל. הסימון "תחום שיפוט זר" והדיווח על היבטים שלא נמצאו מחושבים בקוד. ייתכן שמודל חינמי עדיין יחרוג מההנחיות. המפה מוצגת לאישור בשער 1, ושם אפשר לבקש שינוי.
+- **הקראה קולית** לא נבנתה.
+
+### מגבלות ידועות של ה-Desktop
+- **קריאת קובץ נתקעת לפעמים:** קריאה דרך שרת ה-MCP מגיעה ל-timeout. בלוג מופיע "Attempted to exit cancel scope in a different task". גרירה חוזרת של הקובץ עובדת.
+- **הודעה שלא נעלמת:** אחרי קריאה שנכשלה, ההודעה "מוסיף את <קובץ>..." נשארת על המסך עד הפעולה הבאה.
+- **המתקין לא חתום,** ולכן SmartScreen עלול לעצור אותו: "More info" ואז "Run anyway".
+- **שיחות מה-CLI או מגרסאות לפני rc5:** "המשך שיחה" מציג את הבקשות, כרטיסי השער והתשובות, אבל לא את שורות ההתקדמות.
+
 ## What it does
 
 1. **Read**: `/add <file>` reads a source file through a local MCP server (`source-reader`)
@@ -260,6 +339,9 @@ manifest.json                                  project manifest
 QUICKSTART.txt                                 download, first run, key and limits (Hebrew and English)
 ```
 
-## Not built yet
+## Known limitations
 
-- Optional narration.
+See the Hebrew section at the top ("מגבלות ידועות" and "מגבלות ידועות של ה-Desktop"): long free runs at busy
+hours, checks that do not run when the free models are busy (reported, never counted as passed), web searches
+that cost money on the free profile, a desktop file read that sometimes times out (dropping the file again
+works), and optional narration that is not built.

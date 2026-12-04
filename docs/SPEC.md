@@ -398,6 +398,8 @@ lomda-agent/
 
 כל סעיף בצ׳קליסט מכוסה באפיון ומשויך לשלב בתוכנית העבודה. הטבלה משמשת גם כרשימת בדיקה לפני הגשה.
 
+הבדיקה הסופית מ-4.12.2026 נמצאת ב-[REQUIREMENTS_CHECKLIST.md](REQUIREMENTS_CHECKLIST.md). שם כל סעיף נבדק בקוד, בבדיקות ובתוצאות, וכולם מסומנים ✔ עם הפניה לקובץ, לפונקציה, לצילום או ל-CSV.
+
 | דרישה | מימוש באפיון | שלב |
 | --- | --- | --- |
 | משימה ספציפית, לא צ׳אט כללי | יצירת לומדות בלבד + `scope_check` | 3 |
@@ -421,7 +423,7 @@ lomda-agent/
 | לפחות 5 שאלות מחוץ לתחום, refusal rate | `scope_eval.py`, 10 שאלות | 7 |
 | agent.exe עצמאי (PyInstaller, Console) | `--onefile --console` + בדיקה על מחשב נקי | 8 |
 | קוד מקור ב-GitHub | ריפו לפי המבנה | 1, 8 |
-| exe תחת Releases | Release `v1.0.0` | 8 |
+| exe תחת Releases | Release `v1.0.0` (latest), עם agent.exe, agent.zip ו-LomdaBuilder-Setup.exe | 8 |
 | manifest.json תקין ומלא | מופיע בסעיף הריפו | 8 |
 | README מפורט | איזור סעיפים בסעיף הריפו | 8 |
 | .env.example בלי ערכים, בלי .env אמיתי | ארבעה מפתחות + `.gitignore` | 1 |
