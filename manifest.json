@@ -2,11 +2,11 @@
   "name": "Lomda Builder Agent",
   "version": "1.0.0",
   "description": "An agent that turns a content owner's source material (slides, documents, links) into a ready-to-publish interactive Hebrew e-learning module, with human approval at every major stage. Runs as a command-line agent (agent.exe, agent.zip) or as a desktop app (LomdaBuilder-Setup.exe, a Windows installer on the same Release).",
-  "creator_name": "Rinat Weiss",
+  "creator_name": "Rinat-B",
   "contact_information": "https://github.com/Rinat-B",
-  "release_date": "2026-11-29",
+  "release_date": "2026-12-04",
   "repository_url": "https://github.com/Rinat-B/lomda-agent",
-  "download_url": "https://github.com/Rinat-B/lomda-agent/releases/latest/download/agent.zip",
+  "download_url": "https://github.com/Rinat-B/lomda-agent/releases/download/v1.0.0/agent.exe",
   "target_audience": "Content owners: safety officers, legal advisors, HR and training managers",
   "professional_fields": [
     "Instructional Design",
@@ -21,9 +21,10 @@
     "Interactive illustration and decision diagram generation"
   ],
   "examples_of_suitable_questions": [
-    "Create a training lesson on winter driving from C:\\docs\\winter.pptx",
-    "Build a compliance lesson from our code of ethics PDF",
-    "Add a decision diagram to screen 4 of the lesson"
+    "בנה לי לומדת הכשרה על נהיגה בחורף מהמצגת C:\\docs\\winter.pptx",
+    "בנה לומדת ציות מנוהל האתיקה של הארגון (code_of_ethics.pdf)",
+    "בנה לומדת הכשרה על בטיחות בעבודה עם סולמות",
+    "הוסף תרשים החלטה למסך 4 בלומדה"
   ],
   "technical_specifications": {
     "framework": "LangGraph",
