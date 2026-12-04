@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Clamp from './Clamp.jsx';
 import Markdown from './Markdown.jsx';
 import { apiUrl } from './api.js';
 import { t } from './i18n.js';
@@ -44,9 +45,15 @@ export default function GateCard({ gate, active, onAnswer, onBack, onPreview }) 
           <Markdown text={gate.answer} />
         </div>
       ) : (
-        <div className="gate-body">
-          <Markdown text={gate.markdown} />
-        </div>
+        active ? (
+          <div className="gate-body">
+            <Markdown text={gate.markdown} />
+          </div>
+        ) : (
+          <Clamp className="gate-body">
+            <Markdown text={gate.markdown} />
+          </Clamp>
+        )
       )}
       {gate.answer && (
         <details className="gate-item">

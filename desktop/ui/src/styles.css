@@ -223,7 +223,11 @@ button, input, textarea { font: inherit; color: inherit; }
 .gate-preview iframe.short { height: 240px; }
 .gate-card.active { border: 2px solid var(--primary); }
 .gate-card.closed { opacity: 0.75; }
-.gate-card.closed .gate-body { max-height: 220px; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
+.gate-card.closed .gate-body.clamp { max-height: 220px; overflow: hidden; }
+.gate-card.closed .gate-body.clamp.cut { mask-image: linear-gradient(#000 70%, transparent); }
+.gate-card.closed .gate-body.clamp.open { max-height: none; }
+.clamp-toggle { align-self: flex-start; }
+.clamp-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .gate-badge {
   display: inline-block;

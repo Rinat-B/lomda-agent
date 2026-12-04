@@ -24,9 +24,15 @@
     "detail": ""
   },
   {
+    "finding": 0,
+    "name": "a cut card opens and closes with more / less from the keyboard",
+    "ok": true,
+    "detail": "1 cut of 3 closed cards, 1 buttons, opened=True, closed=True"
+  },
+  {
     "finding": "-",
     "name": "retries",
     "ok": true,
-    "detail": "file read timed out once; dropped again"
+    "detail": "none"
   }
 ]

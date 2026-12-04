@@ -9,7 +9,7 @@ desktop/ui/dist) and save screenshots to evals/results/desktop/.
   5. "create summary" makes a real summary;
   6. the lesson is saved and opens inside the app.
 
---rc5 runs the rc4 findings 18, 20, 21 (evals/results/desktop/rc5/, with results.json):
+--rc5 runs the rc4 findings 18, 20, 21 and 0 (more / less on a cut card) (evals/results/desktop/rc5/, with results.json):
   18. a fake 429 opens the "free models busy" modal; each of its three buttons answers it (1 tries again,
       2 switches to balanced after its yes, 3 stops), and no CLI text (1/2/3, [Y/N], /resume) is shown;
   20. "continue a conversation" shows the whole conversation: node lines, the gate cards, my messages;
@@ -362,6 +362,24 @@ def rc5(url: str) -> int:
             ok2 = not [c for c in CLI_ONLY if c in chat_text(page)]
             check(18, "buttons 1 and 2 answer the modal and the run goes on", ok1 and ok2, "")
             page.request.post(f"{url}/api/model", data={"profile": "free"})
+            # 0: a cut card has "more" / "less", by keyboard; a card that is not cut has no button
+            click_in_card(page, UI["approve"])  # the long topic map closes; the short cards stay as they were
+            expect(page.locator(".gate-body.clamp.cut").first).to_be_attached(timeout=TIMEOUT)
+            cards = page.locator(".gate-card.closed").count()
+            cut = page.locator(".gate-body.clamp.cut").count()
+            toggles = page.locator(".clamp-toggle")
+            toggle = toggles.first
+            toggle.scroll_into_view_if_needed()
+            toggle.focus()
+            page.keyboard.press("Enter")
+            opened = toggle.get_attribute("aria-expanded") == "true" and page.locator(".gate-body.clamp.open").count() == 1
+            snap(page, "00_more_opens_a_cut_card")
+            page.keyboard.press("Space")
+            closed_again = toggle.get_attribute("aria-expanded") == "false" and page.locator(".gate-body.clamp.open").count() == 0
+            check(0, "a cut card opens and closes with more / less from the keyboard",
+                  cut >= 1 and toggles.count() == cut and opened and closed_again,
+                  f"{cut} cut of {cards} closed cards, {toggles.count()} buttons, opened={opened}, closed={closed_again}")
+
         except Exception as e:  # noqa: BLE001 - record the failure with a screenshot
             import traceback
 
@@ -372,7 +390,7 @@ def rc5(url: str) -> int:
             browser.close()
     results.append({"finding": "-", "name": "retries", "ok": True, "detail": "; ".join(retries) or "none"})
     (out / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0 if len(results) == 5 and all(r["ok"] for r in results) else 1
+    return 0 if len(results) == 6 and all(r["ok"] for r in results) else 1
 
 
 def main() -> None:
