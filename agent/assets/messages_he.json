@@ -1032,7 +1032,9 @@
     "unverified_item": "- לא מאומת: {site}: {reason} ({url})",
     "unverified_title": "לא מאומת — לסמן רק אם בטוח (המקור רשמי, אבל לא הצלחתי לבדוק את הציטוט בדף):",
     "gate_unverified": "{index}. {fact}\n   מקור: {site}, {reason} ({url})",
-    "file_unverified": "(לא מאומת, סומן בשער)"
+    "file_unverified": "(לא מאומת, סומן בשער)",
+    "foreign": "(תחום שיפוט זר: {site}. דוגמה מחו\"ל, לא מחייב בישראל)",
+    "uncovered": "לא נמצאו מקורות על: {items}."
   },
   "progress": {
     "detail": {

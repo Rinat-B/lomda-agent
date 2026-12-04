@@ -80,16 +80,30 @@ def package_research(state: dict, config: RunnableConfig) -> dict:
             "searches_per_idea": 1, "diverse": True, "target_facts": 2 * PACKAGE_MIN_FACTS}
     found = research({**state, "research_focus": None, "research_wide": False, "package_research": wide}, config)
     all_facts = found.get("web_facts") or []
-    facts = [f for f in all_facts if f["status"] == VERIFIED]
-    unverified = [f for f in all_facts if f["status"] == UNVERIFIED]
+    israeli_first = lambda f: bool(f.get("foreign"))  # noqa: E731 - Israeli sources take precedence
+    facts = sorted((f for f in all_facts if f["status"] == VERIFIED), key=israeli_first)
+    unverified = sorted((f for f in all_facts if f["status"] == UNVERIFIED), key=israeli_first)
     package = {**(state.get("package") or {}), "facts": facts, "unverified": unverified,
-               "searches": found["research"]["searches"]}
+               "searches": found["research"]["searches"],
+               "uncovered": uncovered_aspects((found.get("research") or {}).get("ideas") or [], facts + unverified)}
     update = {"package": package, "web_facts": all_facts, "research": found.get("research")}
     if len(facts) + len(unverified) < PACKAGE_MIN_FACTS:
         update["answer"] = "\n".join([msg("package.thin", count=len(facts), unverified=len(unverified),
                                            searches=package["searches"], minimum=PACKAGE_MIN_FACTS)]
                                      + not_used_lines(all_facts))
     return update
+
+
+def uncovered_aspects(ideas: list[dict], usable: list[dict]) -> list[str]:
+    """The searched aspects that no usable fact came from (finding 17a: say what the research did not cover)."""
+    covered = {f.get("idea") for f in usable}
+    return list(dict.fromkeys(str(i.get("query") or i.get("idea")) for i in ideas
+                              if i.get("idea") not in covered and (i.get("query") or i.get("idea"))))
+
+
+def foreign_mark(fact: dict) -> str:
+    """" (foreign jurisdiction: hse.gov.uk)" for a source outside Israel (finding 17c), else ""."""
+    return " " + msg("package.foreign", site=fact.get("site") or "") if fact.get("foreign") else ""
 
 
 def not_used_lines(facts: list[dict]) -> list[str]:
@@ -118,7 +132,7 @@ def package_markdown(request: str, facts: list[dict]) -> str:
 
     lines = [msg("package.file_title", request=request), ""]
     for i, f in enumerate(facts, 1):
-        mark = " " + msg("package.file_unverified") if f.get("status") == UNVERIFIED else ""
+        mark = (" " + msg("package.file_unverified") if f.get("status") == UNVERIFIED else "") + foreign_mark(f)
         lines += [f"## {i}. {f['fact']}{mark}", "", f"> \"{f.get('quote', '')}\"", "",
                   msg("package.file_source", title=f.get("title") or f.get("site") or f["url"], url=f["url"]), ""]
     return "\n".join(lines)
@@ -135,9 +149,10 @@ def gate_package(state: dict, config: RunnableConfig) -> dict:
     facts = package.get("facts") or []
     unverified = package.get("unverified") or []
     reply = interrupt({"gate": "package", "request": state["question"],
-                       "facts": [{"id": f["id"], "fact": f["fact"], "url": f["url"], "title": f.get("title", "")}
-                                 for f in facts],
-                       "unverified": [{"id": f["id"], "fact": f["fact"], "url": f["url"], "site": f.get("site", ""),
+                       "facts": [{"id": f["id"], "fact": f["fact"] + foreign_mark(f), "url": f["url"],
+                                  "title": f.get("title", "")} for f in facts],
+                       "uncovered": package.get("uncovered") or [],
+                       "unverified": [{"id": f["id"], "fact": f["fact"] + foreign_mark(f), "url": f["url"], "site": f.get("site", ""),
                                        "reason": note_he(f.get("reason", ""))} for f in unverified]})
     if not (isinstance(reply, dict) and reply.get("confirm")):
         return {"answer": msg("package.not_approved")}
@@ -163,6 +178,8 @@ def format_package(request: dict) -> str:
         lines += [msg("package.gate_unverified", index=i, fact=f["fact"], site=f.get("site") or f["url"],
                       reason=f.get("reason") or "-", url=f["url"])
                   for i, f in enumerate(request["unverified"], 1)]
+    if request.get("uncovered"):
+        lines += ["", msg("package.uncovered", items="; ".join(request["uncovered"]))]
     return "\n".join(lines)
 
 

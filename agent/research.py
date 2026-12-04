@@ -62,6 +62,13 @@ def _matches(host: str, name: str) -> bool:
     return host == name or host.endswith("." + name)
 
 
+def is_foreign_source(url: str) -> bool:
+    """A source outside Israel (HSE, OSHA, EU-OSHA...): its rules bind another jurisdiction, not Israel's.
+    Israeli: an .il domain, or the law's text on Nevo."""
+    host = domain_of(url)
+    return not (host.endswith(".il") or host == "il" or _matches(host, "nevo.co.il"))
+
+
 def classify_source(url: str, kind: str = "") -> tuple[str | None, str]:
     """(tier name or None, reason). None = rejected."""
     if urlparse(url).scheme not in ("http", "https"):
@@ -264,7 +271,9 @@ WIDE_IDEAS_PROMPT = (
     "Write about half of the search queries in English, aimed at international official bodies (OSHA, "
     "NIOSH, HSE, EU-OSHA, ILO, WHO, CCOHS), and the rest in Hebrew, aimed at Israeli official bodies "
     "(gov.il ministries, the Ministry of Labor's safety administration, the Israel Institute for "
-    "Occupational Safety and Hygiene, the Standards Institution of Israel). Reply with only a JSON object: "
+    "Occupational Safety and Hygiene, the Standards Institution of Israel). Every aspect and every query must "
+    "be about the requested subject itself, named in the query (for ladders: ladders, not work at height in "
+    "general); never widen it to a broader field. Reply with only a JSON object: "
     '{{"ideas": [{{"idea": "<short English description>", "kind": "guidance" or "data" or "incident", '
     '"query": "<search query>"}}]}}.'
 ) + SOURCE_DATA_RULE
@@ -285,7 +294,8 @@ SEARCH_PROMPT = (
     "you were given. Prefer official sources: Israeli government, academic and official safety or "
     "health bodies, and their international counterparts (OSHA, NIOSH, HSE, EU-OSHA, ILO, WHO); use "
     "news sites only for real incidents; never use social networks, forums or shops. "
-    "Report up to 3 facts that answer the research idea. For each fact copy a quote: one or two "
+    "Report up to 3 facts that answer the research idea and are about the searched subject itself (a "
+    "fact about a broader field that does not name the subject is not reported). For each fact copy a quote: one or two "
     "full sentences exactly as they appear on the page, character for character, in the page's "
     "language (it will be checked against the page). Reply with only a JSON object: "
     '{"facts": [{"fact": "<the fact, one Hebrew sentence>", "quote": "<exact sentence(s) from the '
@@ -372,7 +382,7 @@ def verify_fact(fact: dict, fetch: Callable[[str], str], small: SmallCall | None
                 render: Callable[[str], str] | None = None) -> dict:
     """Status verified / unverified / rejected, with the reason."""
     tier, reason = classify_source(fact["url"], fact.get("kind", ""))
-    fact = {**fact, "site": domain_of(fact["url"]), "tier": tier}
+    fact = {**fact, "site": domain_of(fact["url"]), "tier": tier, "foreign": is_foreign_source(fact["url"])}
     if tier is None:
         return {**fact, "status": REJECTED, "reason": reason}
     from agent.foreign_chars import foreign_chars

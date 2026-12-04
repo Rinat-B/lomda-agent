@@ -898,6 +898,16 @@ def _with_web_excerpts(excerpts: list[tuple[str, dict]], state: AgentState) -> l
     return excerpts + [(f"E{len(excerpts) + i}", c) for i, c in enumerate(extra, 1)]
 
 
+# finding 17: a lesson without a file had one topic per fact, drifted to a broader field, and presented a
+# foreign rule (HSE) as binding
+PACKAGE_TOPICS_NOTE = (
+    "\n\nThese units are single web facts, not chapters. A topic is a learning unit with one objective: merge "
+    "facts on the same skill or decision into one topic, never one topic per fact; with few facts, use the fewest "
+    "topics allowed. Keep to the requested subject. A fact marked as a foreign jurisdiction (HSE, OSHA) is an "
+    "example from abroad, not a rule binding in Israel: never present it as binding; prefer Israeli sources when "
+    "they say the same.")
+
+
 def topic_map(state: AgentState, config: RunnableConfig) -> dict:
     """Build (or revise, after gate feedback) a 4-8 topic map from ALL source chunks."""
     if state.get("topic_map") and state.get("change_note") and state.get("feedback") is None \
@@ -918,6 +928,8 @@ def topic_map(state: AgentState, config: RunnableConfig) -> dict:
     from agent.requirements import prompt_lines, topics_hint
 
     user = f"Source units:\n\n{format_units(units)}\n\nUser request: {state['question']}"
+    if units and all(u.locator.get("url") for u in units):  # a lesson without a file: single web facts
+        user += PACKAGE_TOPICS_NOTE
     extra = "\n".join(x for x in (prompt_lines(state.get("requirements")), topics_hint(state.get("requirements"))) if x)
     if extra:
         user += "\n\n" + extra
