@@ -413,6 +413,20 @@ def colon_list_intros(screens: list[dict]) -> tuple[list[dict], int]:
     return out, fixed
 
 
+def check_foreign_chars(lesson: dict) -> list[Finding]:
+    """Letters of another script inside the learner's text ("מצايוד"): a language finding per screen."""
+    from agent.foreign_chars import foreign_words
+
+    out = []
+    for s_no, screen in enumerate(lesson["screens"], 1):
+        text = render_lesson({"title": "", "screens": [screen]}).split(chr(10), 2)[-1]
+        words = foreign_words(f"{screen.get('title', '')} {text}")
+        if words:
+            out.append(Finding(check="foreign_chars", category="language", screen=s_no, evidence=" ".join(words[:5]),
+                               problem=msg("checks.foreign_chars", words=", ".join(words[:5]))))
+    return out
+
+
 CODE_CHECKS: dict[str, Callable[[dict], list[Finding]]] = {
     "answer_length": check_answer_length,
     "diagrams": check_diagrams,
@@ -420,6 +434,7 @@ CODE_CHECKS: dict[str, Callable[[dict], list[Finding]]] = {
     "repetition": check_repetition,
     "question_overlap": check_question_overlap,
     "list_intro": check_list_intros,
+    "foreign_chars": check_foreign_chars,
 }
 
 

@@ -176,7 +176,7 @@ def test_a_failing_model_check_is_recorded_and_the_rest_still_run():
     has_diagram = checkers._has_diagram(BAD)
     # grounding, illustrations, pedagogy, 3 question batches, and the diagram check if there is a diagram
     assert len(report.calls) == 6 + has_diagram
-    assert {f.check for f in report.findings} == set(CODE_CHECKS)
+    assert {f.check for f in report.findings} == set(CODE_CHECKS) - {"foreign_chars"}  # BAD has no foreign letters
 
 
 # ---- single answer -------------------------------------------------------------------------------

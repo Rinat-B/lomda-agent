@@ -29,6 +29,8 @@ _PATTERNS = [
     (re.compile(r"^(\d+) px: console error"), "display.console_error", lambda m: {"width": m.group(1)}),
     # web research (agent/research.py)
     (re.compile(r"^no quote to check"), "display.web_no_quote", lambda m: {}),
+    (re.compile(r"^foreign characters in the fact: (?P<chars>.+)$"), "display.web_foreign",
+     lambda m: {"chars": m.group("chars")}),
     (re.compile(r"^page not loaded"), "display.web_not_loaded", lambda m: {}),
     (re.compile(r"^the site blocks automated checks"), "display.web_blocked", lambda m: {}),
     (re.compile(r"^the quote is not on the page"), "display.web_quote_missing", lambda m: {}),

@@ -375,6 +375,11 @@ def verify_fact(fact: dict, fetch: Callable[[str], str], small: SmallCall | None
     fact = {**fact, "site": domain_of(fact["url"]), "tier": tier}
     if tier is None:
         return {**fact, "status": REJECTED, "reason": reason}
+    from agent.foreign_chars import foreign_chars
+
+    stray = foreign_chars(fact.get("fact", ""))
+    if stray:  # "מצايוד": a letter of another script inside the fact; the owner checks it first
+        return {**fact, "status": UNVERIFIED, "reason": f"foreign characters in the fact: {stray}"}
     if len(normalize_text(fact.get("quote", ""))) < MIN_QUOTE_CHARS:
         return {**fact, "status": UNVERIFIED, "reason": "no quote to check"}
     try:
