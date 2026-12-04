@@ -94,3 +94,8 @@
 - build מקומי עבר, ו-`agent.exe --version` מחזיר 1.0.0.
 - נוצר [docs/SUBMISSION.md](../SUBMISSION.md).
 - התג v1.0.0 נוצר על ה-commit הזה. ה-workflow מסמן pre-release רק בתג עם `-rc`, ולכן v1.0.0 יוצא כ-latest.
+- **ה-workflow הסתיים בהצלחה (run 47247293469):**
+  - Release v1.0.0 מסומן Latest (לא pre-release), על commit eb836e7.
+  - ב-Release שלושה קבצים: agent.exe (כ-100MB), agent.zip (כ-99MB) ו-LomdaBuilder-Setup.exe (כ-102MB).
+  - ה-`download_url` שב-manifest מחזיר 200 ואת הקובץ.
+- **מה לא נעשה:** לא הרצתי את שיחת הסולמות מחדש מול מודל אמיתי, כדי לשמור את התקציב. ההוצאה בסבב: $0.
