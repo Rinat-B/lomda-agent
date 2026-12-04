@@ -57,6 +57,16 @@ def test_the_estimate_grows_with_the_lesson_and_depends_on_the_profile():
     assert "3" in text and msg("lesson_types.training") in text
 
 
+def test_the_training_opening_says_the_research_cost_and_compliance_does_not():
+    from agent.conversation import research_estimate
+
+    searches, cost = research_estimate()
+    assert searches == 12 and cost == 0.08  # 12 searches x $0.007, from config
+    expected = msg("conversation.opening_research", searches=searches, cost=f"{cost:.2f}")
+    assert expected in opening_message(8, "training", "free", 5)
+    assert expected not in opening_message(8, "compliance", "free", 5)
+
+
 # ---- in the graph --------------------------------------------------------------------------------------
 def test_one_clarification_with_defaults_when_audience_and_length_are_missing(monkeypatch, tmp_path, output):
     session, model, graph = make(monkeypatch, tmp_path)

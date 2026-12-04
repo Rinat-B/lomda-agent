@@ -45,10 +45,23 @@ def estimate(screens: int, lesson_type: str, profile: str) -> tuple[int, int]:
     return calls, max(1, round(calls * seconds / 60))
 
 
+def research_estimate() -> tuple[int, float]:
+    """(the search cap, about what it costs): web searches are paid also on the free profile."""
+    from agent.research import research_config
+
+    config = research_config()
+    searches = int(config.get("max_searches", 12))
+    return searches, round(searches * float(config.get("search_cost_usd", 0.007)), 2)
+
+
 def opening_message(screens: int, lesson_type: str, profile: str, units: int) -> str:
     calls, minutes = estimate(screens, lesson_type, profile)
-    return msg("conversation.opening", type=msg(f"lesson_types.{lesson_type}"), units=units, screens=screens,
+    text = msg("conversation.opening", type=msg(f"lesson_types.{lesson_type}"), units=units, screens=screens,
                calls=calls, low=max(1, round(minutes * 0.75)), high=round(minutes * 1.25), profile=profile)
+    if lesson_type == "training":  # training researches the web: say the search cost before it runs
+        searches, cost = research_estimate()
+        text += " " + msg("conversation.opening_research", searches=searches, cost=f"{cost:.2f}")
+    return text
 
 
 def missing(requirements: dict | None, audience_in_source: str | None) -> list[str]:
